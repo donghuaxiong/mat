@@ -18,10 +18,15 @@ class Inspector extends StatefulWidget {
     required this.work,
     required this.width,
     this.onPresetLibrary,
+    this.sections,
   });
   final Workspace work;
   final double width;
   final VoidCallback? onPresetLibrary;
+
+  /// Names of the top-level sections to render. Null shows everything, which
+  /// is what the desktop rail wants; the mobile editor passes one tab's worth.
+  final Set<String>? sections;
   @override
   State<Inspector> createState() => _InspectorState();
 }
@@ -31,6 +36,8 @@ class _InspectorState extends State<Inspector> {
   late final TextEditingController _subtitle;
   final ScrollController _scroll = ScrollController();
   Workspace get w => widget.work;
+  bool _on(String name) =>
+      widget.sections == null || widget.sections!.contains(name);
   FrameStyle get _textStyle =>
       w.current == null ? w.style : w.editableStyleFor(w.current!);
 
@@ -1438,7 +1445,7 @@ class _InspectorState extends State<Inspector> {
                 controller: _scroll,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  _section(
+                  if (_on('模板'))                   _section(
                     c,
                     '当前模板',
                     trailing: Text(
@@ -1745,7 +1752,7 @@ class _InspectorState extends State<Inspector> {
                       ),
                     ],
                   ),
-                  _section(
+                  if (_on('细节'))                   _section(
                     c,
                     '边框',
                     trailing: _switch(
@@ -1895,7 +1902,7 @@ class _InspectorState extends State<Inspector> {
                   if (triptych && style.border) _xpanControls(c, photo),
                   if (!triptych &&
                       branded?.requiresSecondPhoto == true &&
-                      style.border)
+                      style.border && _on('细节'))
                     _section(
                       c,
                       '第二张照片',
@@ -1937,7 +1944,7 @@ class _InspectorState extends State<Inspector> {
                         ),
                       ],
                     ),
-                  _section(
+                  if (_on('文字'))                   _section(
                     c,
                     '水印',
                     trailing: _switch(
@@ -2209,7 +2216,7 @@ class _InspectorState extends State<Inspector> {
                       ],
                     ],
                   ),
-                  _section(
+                  if (_on('参数'))                   _section(
                     c,
                     '当前照片的参数',
                     children: [

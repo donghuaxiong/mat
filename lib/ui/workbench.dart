@@ -45,7 +45,6 @@ class _WorkbenchState extends State<Workbench> {
   bool _syncOpen = false;
   bool _presetsOpen = false;
   // Mobile bottom sheet: 0 photos, 1 templates, 2 inspector, null collapsed.
-  int? _mobileTab = 1;
 
   @override
   void initState() {
@@ -407,24 +406,318 @@ class _WorkbenchState extends State<Workbench> {
 
   bool get _mobile => Platform.isAndroid || Platform.isIOS;
 
+  _MobilePage _page = _MobilePage.gallery;
+  int _galleryTab = 0;
+  int _editorTab = 0;
+
   Widget _mobileBody(BuildContext context, DeskColors c, BoxConstraints box) {
-    final tab = _mobileTab;
-    final wide = box.maxWidth;
-    final panelHeight = switch (tab) {
-      1 => 152.0,
-      2 => (box.maxHeight * .46).clamp(220.0, 460.0),
-      0 => (box.maxHeight * .38).clamp(180.0, 360.0),
-      _ => 0.0,
-    };
+    return ColoredBox(
+      color: _Ink.bg,
+      child: switch (_page) {
+        _MobilePage.gallery => _mobileGallery(context),
+        _MobilePage.pick => _mobilePick(context),
+        _MobilePage.editor => _mobileEditor(context, box),
+      },
+    );
+  }
+
+  /// Home is the template wall, mirroring the reference app: no canvas, no
+  /// empty-state hint — the product starts from the look, not from the photo.
+  Widget _mobileGallery(BuildContext context) {
+    final favorite = w.favoriteTemplates;
+    final listed = _galleryTab == 0
+        ? FrameTemplate.all
+        : FrameTemplate.all.where((t) => favorite.contains(t.id)).toList();
+    final recent = w.recentTemplates
+        .map(FrameTemplate.byId)
+        .whereType<FrameTemplate>()
+        .take(8)
+        .toList();
+    final groups = <String, List<FrameTemplate>>{};
+    for (final template in listed) {
+      groups.putIfAbsent(template.category, () => []).add(template);
+    }
+
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  '你好，摄影师！',
+                  style: TextStyle(
+                    color: _Ink.text,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                  ),
+                ),
+              ),
+              _MatIconButton(
+                icon: Icons.tune,
+                tooltip: '预设与模板管理',
+                onTap: w.busy ? null : _openPresets,
+              ),
+              const SizedBox(width: 4),
+              _MatIconButton(
+                icon: Icons.add_photo_alternate_outlined,
+                tooltip: '导入照片',
+                onTap: w.busy ? null : w.chooseAndImport,
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              _MatTab(
+                '全部水印',
+                selected: _galleryTab == 0,
+                onTap: () => setState(() => _galleryTab = 0),
+              ),
+              const SizedBox(width: 20),
+              _MatTab(
+                '我的收藏',
+                selected: _galleryTab == 1,
+                onTap: () => setState(() => _galleryTab = 1),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (recent.isNotEmpty) ...[
+            const _MatSectionTitle('最近使用'),
+            const SizedBox(height: 8),
+            _MatGrid(
+              templates: recent,
+              favorite: favorite,
+              onTap: _pickTemplate,
+            ),
+            const SizedBox(height: 20),
+          ],
+          for (final entry in groups.entries) ...[
+            _MatSectionTitle(entry.key),
+            const SizedBox(height: 8),
+            _MatGrid(
+              templates: entry.value,
+              favorite: favorite,
+              onTap: _pickTemplate,
+            ),
+            const SizedBox(height: 20),
+          ],
+          if (listed.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(
+                child: Text(
+                  '还没有收藏的模板',
+                  style: TextStyle(color: _Ink.muted, fontSize: 13),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _pickTemplate(FrameTemplate template) {
+    w.useTemplate(template.id);
+    setState(() {
+      _page = _MobilePage.pick;
+      _editorTab = 0;
+    });
+  }
+
+  Widget _mobilePick(BuildContext context) {
+    final total = w.photos.length;
+    final marked = w.markedCount;
     return SafeArea(
       child: Column(
         children: [
-          _MobileTop(
-            work: w,
-            onImport: w.busy ? null : w.chooseAndImport,
-            onExport: w.canExport && !w.importing ? _exportDialog : null,
-            onPresets: w.busy ? null : _openPresets,
-            onCollage: w.busy || w.photos.length < 2 ? null : _openCollage,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+            child: Row(
+              children: [
+                _MatIconButton(
+                  icon: Icons.chevron_left,
+                  tooltip: '返回模板',
+                  onTap: () => setState(() => _page = _MobilePage.gallery),
+                ),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: Text(
+                    total == 0 ? '选择照片' : '当前批次 · $total 张',
+                    style: const TextStyle(
+                      color: _Ink.text,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                _MatIconButton(
+                  icon: Icons.add,
+                  tooltip: '导入照片',
+                  onTap: w.busy ? null : w.chooseAndImport,
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: _Ink.line),
+          Expanded(
+            child: total == 0
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.photo_library_outlined,
+                          color: _Ink.muted,
+                          size: 34,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '还没有照片',
+                          style: TextStyle(color: _Ink.muted, fontSize: 13),
+                        ),
+                        const SizedBox(height: 14),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _Ink.gold,
+                            foregroundColor: _Ink.onGold,
+                          ),
+                          onPressed: w.busy ? null : w.chooseAndImport,
+                          child: const Text('导入照片'),
+                        ),
+                      ],
+                    ),
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.all(3),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          mainAxisSpacing: 3,
+                          crossAxisSpacing: 3,
+                          childAspectRatio: .72,
+                        ),
+                    itemCount: total,
+                    itemBuilder: (context, index) {
+                      final photo = w.photos[index];
+                      return _MatPhotoCell(
+                        photo: photo,
+                        order: w.markedPhotos.indexOf(photo),
+                        onTap: () => w.toggleMarked(photo),
+                      );
+                    },
+                  ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            color: _Ink.card,
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextButton(
+                    onPressed: marked == 0
+                        ? null
+                        : () => setState(() => _page = _MobilePage.editor),
+                    style: TextButton.styleFrom(
+                      foregroundColor: _Ink.text,
+                      disabledForegroundColor: _Ink.muted,
+                      minimumSize: const Size(0, 44),
+                    ),
+                    child: Text('预览($marked)'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: marked == 0
+                        ? null
+                        : () => setState(() {
+                            _page = _MobilePage.editor;
+                            _editorTab = 0;
+                          }),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _Ink.gold,
+                      foregroundColor: _Ink.onGold,
+                      disabledBackgroundColor: _Ink.line,
+                      disabledForegroundColor: _Ink.muted,
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: Text('批量添加($marked/$total)'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mobileEditor(BuildContext context, BoxConstraints box) {
+    final style = w.current == null ? w.style : w.editableStyleFor(w.current!);
+    const tabs = ['模板', '标识', '文字', '细节', '参数'];
+    final panelHeight = (box.maxHeight * .42).clamp(230.0, 420.0);
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 4, 10, 4),
+            child: Row(
+              children: [
+                _MatIconButton(
+                  icon: Icons.chevron_left,
+                  tooltip: '返回选择',
+                  onTap: () => setState(() => _page = _MobilePage.pick),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        style.template.name,
+                        style: const TextStyle(
+                          color: _Ink.text,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        style.template.category,
+                        style: const TextStyle(color: _Ink.muted, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                ),
+                _MatIconButton(
+                  icon: Icons.more_horiz,
+                  tooltip: '预设与模板管理',
+                  onTap: w.busy ? null : _openPresets,
+                ),
+                const SizedBox(width: 4),
+                FilledButton(
+                  onPressed: w.canExport && !w.importing ? _exportDialog : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _Ink.gold,
+                    foregroundColor: _Ink.onGold,
+                    disabledBackgroundColor: _Ink.line,
+                    disabledForegroundColor: _Ink.muted,
+                    minimumSize: const Size(64, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text('导出'),
+                ),
+              ],
+            ),
           ),
           Expanded(
             child: Stack(
@@ -450,24 +743,67 @@ class _WorkbenchState extends State<Workbench> {
               ],
             ),
           ),
-          if (tab != null)
-            SizedBox(
-              height: panelHeight,
-              width: wide,
-              child: switch (tab) {
-                0 => _PhotoRail(work: w, width: wide),
-                2 => Inspector(
-                  work: w,
-                  width: wide,
-                  onPresetLibrary: _openPresets,
-                ),
-                _ => _TemplateStrip(work: w),
-              },
+          SizedBox(
+            height: panelHeight,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                color: _Ink.card,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
+              ),
+              child: _editorTab == 0
+                  ? _MatTemplatePanel(
+                      work: w,
+                      onTap: (template) => w.useTemplate(template.id),
+                    )
+                  : Inspector(
+                      work: w,
+                      width: box.maxWidth,
+                      onPresetLibrary: _openPresets,
+                      sections: switch (_editorTab) {
+                        1 => const {'模板'},
+                        2 => const {'文字'},
+                        3 => const {'细节'},
+                        _ => const {'参数'},
+                      },
+                    ),
             ),
-          _MobileTabs(
-            value: tab,
-            onChanged: (next) =>
-                setState(() => _mobileTab = _mobileTab == next ? null : next),
+          ),
+          Container(
+            color: _Ink.card,
+            child: Row(
+              children: [
+                for (var i = 0; i < tabs.length; i++)
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _editorTab = i),
+                      child: Container(
+                        height: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: BorderSide(
+                              color: _editorTab == i
+                                  ? _Ink.gold
+                                  : Colors.transparent,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          tabs[i],
+                          style: TextStyle(
+                            color: _editorTab == i ? _Ink.gold : _Ink.muted,
+                            fontSize: 13,
+                            fontWeight: _editorTab == i
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
@@ -2156,91 +2492,78 @@ class _TemplateStripState extends State<_TemplateStrip> {
   }
 }
 
-class _MobileTop extends StatelessWidget {
-  const _MobileTop({
-    required this.work,
-    required this.onImport,
-    required this.onExport,
-    required this.onPresets,
-    required this.onCollage,
+
+
+
+enum _MobilePage { gallery, pick, editor }
+
+/// Palette for the phone surfaces. The desktop workbench keeps its own tokens;
+/// mobile follows the reference app's near-black canvas and warm gold accent.
+class _Ink {
+  const _Ink._();
+  static const bg = Color(0xFF0E0F10);
+  static const card = Color(0xFF17181A);
+  static const gold = Color(0xFFE0A24F);
+  static const onGold = Color(0xFF20160A);
+  static const text = Color(0xFFF3F2EF);
+  static const muted = Color(0xFF9A9995);
+  static const line = Color(0xFF26272A);
+}
+
+class _MatIconButton extends StatelessWidget {
+  const _MatIconButton({
+    required this.icon,
+    required this.tooltip,
+    this.onTap,
   });
-  final Workspace work;
-  final VoidCallback? onImport;
-  final VoidCallback? onExport;
-  final VoidCallback? onPresets;
-  final VoidCallback? onCollage;
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final c = DeskColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
-      child: Row(
+    return IconButton(
+      onPressed: onTap,
+      tooltip: tooltip,
+      visualDensity: VisualDensity.compact,
+      iconSize: 20,
+      color: _Ink.text,
+      disabledColor: _Ink.line,
+      icon: Icon(icon),
+    );
+  }
+}
+
+class _MatTab extends StatelessWidget {
+  const _MatTab(this.text, {required this.selected, required this.onTap});
+  final String text;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: Image.asset('assets/app_icon.png', fit: BoxFit.contain),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              work.photos.isEmpty
-                  ? 'Mat'
-                  : '${work.photos.length} 张 · ${work.style.template.name}',
-              style: c.label(13, FontWeight.w600),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+          Text(
+            text,
+            style: TextStyle(
+              color: selected ? _Ink.gold : _Ink.muted,
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
             ),
           ),
-          GlassPopupMenuButton<String>(
-            tooltip: '更多',
-            icon: const Icon(Icons.more_horiz_rounded, size: 20),
-            onSelected: (value) {
-              switch (value) {
-                case 'import':
-                  onImport?.call();
-                case 'collage':
-                  onCollage?.call();
-                case 'presets':
-                  onPresets?.call();
-                case 'light':
-                  work.setAppearance(Appearance.light);
-                case 'dark':
-                  work.setAppearance(Appearance.dark);
-                case 'system':
-                  work.setAppearance(Appearance.system);
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'import',
-                enabled: onImport != null,
-                child: Text('导入照片…', style: c.label(13)),
-              ),
-              PopupMenuItem(
-                value: 'collage',
-                enabled: onCollage != null,
-                child: Text('拼图水印…', style: c.label(13)),
-              ),
-              PopupMenuItem(
-                value: 'presets',
-                enabled: onPresets != null,
-                child: Text('我的模板…', style: c.label(13)),
-              ),
-              const PopupMenuDivider(),
-              const PopupMenuItem(value: 'system', child: Text('跟随系统外观')),
-              const PopupMenuItem(value: 'light', child: Text('亮色')),
-              const PopupMenuItem(value: 'dark', child: Text('暗色')),
-            ],
-          ),
-          const SizedBox(width: 2),
-          DeskButton(
-            work.photos.isEmpty ? '导出' : '导出',
-            icon: Icons.ios_share,
-            primary: true,
-            height: 32,
-            onTap: onExport,
+          const SizedBox(height: 5),
+          Container(
+            width: selected ? 18 : 0,
+            height: 2,
+            decoration: BoxDecoration(
+              color: _Ink.gold,
+              borderRadius: BorderRadius.circular(1),
+            ),
           ),
         ],
       ),
@@ -2248,50 +2571,203 @@ class _MobileTop extends StatelessWidget {
   }
 }
 
-class _MobileTabs extends StatelessWidget {
-  const _MobileTabs({required this.value, required this.onChanged});
-  final int? value;
-  final ValueChanged<int> onChanged;
+class _MatSectionTitle extends StatelessWidget {
+  const _MatSectionTitle(this.text);
+  final String text;
 
   @override
   Widget build(BuildContext context) {
-    final c = DeskColors.of(context);
-    Widget item(int index, IconData icon, String label) {
-      final selected = value == index;
-      return Expanded(
-        child: InkWell(
-          onTap: () => onChanged(index),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 7),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 19, color: selected ? c.accent : c.secondary),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  style: c.label(11, selected ? FontWeight.w600 : FontWeight.w400)
-                      .copyWith(color: selected ? c.accent : c.secondary),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.window,
-        border: Border(top: BorderSide(color: c.line)),
+    return Text(
+      text,
+      style: const TextStyle(
+        color: _Ink.text,
+        fontSize: 17,
+        fontWeight: FontWeight.w700,
+        height: 1.2,
       ),
-      child: Row(
+    );
+  }
+}
+
+class _MatGrid extends StatelessWidget {
+  const _MatGrid({
+    required this.templates,
+    required this.favorite,
+    required this.onTap,
+  });
+  final List<FrameTemplate> templates;
+  final Set<String> favorite;
+  final ValueChanged<FrameTemplate> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      shrinkWrap: true,
+      padding: EdgeInsets.zero,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        childAspectRatio: .72,
+      ),
+      itemCount: templates.length,
+      itemBuilder: (context, index) {
+        final template = templates[index];
+        return _MatTemplateTile(
+          template: template,
+          isFavorite: favorite.contains(template.id),
+          onTap: () => onTap(template),
+        );
+      },
+    );
+  }
+}
+
+class _MatTemplateTile extends StatelessWidget {
+  const _MatTemplateTile({
+    required this.template,
+    required this.isFavorite,
+    required this.onTap,
+    this.selected = false,
+  });
+  final FrameTemplate template;
+  final bool isFavorite;
+  final VoidCallback onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(5),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/previews/${template.id}.webp',
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stack) =>
+                  const ColoredBox(color: Color(0xFF232427)),
+            ),
+            if (selected)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: _Ink.gold, width: 2),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            if (isFavorite)
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: const BoxDecoration(
+                    color: _Ink.gold,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MatPhotoCell extends StatelessWidget {
+  const _MatPhotoCell({
+    required this.photo,
+    required this.order,
+    required this.onTap,
+  });
+  final PhotoEntry photo;
+  final int order;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final picked = order >= 0;
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          item(0, Icons.photo_library_outlined, '照片'),
-          item(1, Icons.style_outlined, '模板'),
-          item(2, Icons.tune_rounded, '调整'),
+          RawImage(image: photo.thumb, fit: BoxFit.cover),
+          if (picked)
+            ColoredBox(color: Colors.black.withValues(alpha: .28)),
+          Positioned(
+            top: 6,
+            left: 6,
+            child: picked
+                ? Container(
+                    width: 24,
+                    height: 24,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: _Ink.gold,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      '${order + 1}',
+                      style: const TextStyle(
+                        color: _Ink.onGold,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  )
+                : Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .85),
+                        width: 1.5,
+                      ),
+                    ),
+                  ),
+          ),
         ],
       ),
+    );
+  }
+}
+
+class _MatTemplatePanel extends StatelessWidget {
+  const _MatTemplatePanel({required this.work, required this.onTap});
+  final Workspace work;
+  final ValueChanged<FrameTemplate> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = work.current == null
+        ? work.style
+        : work.editableStyleFor(work.current!);
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        childAspectRatio: .72,
+      ),
+      itemCount: FrameTemplate.all.length,
+      itemBuilder: (context, index) {
+        final template = FrameTemplate.all[index];
+        return _MatTemplateTile(
+          template: template,
+          isFavorite: work.favoriteTemplates.contains(template.id),
+          selected: template.id == style.template.id,
+          onTap: () => onTap(template),
+        );
+      },
     );
   }
 }

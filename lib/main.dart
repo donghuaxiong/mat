@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'core/models.dart';
@@ -31,11 +33,15 @@ class LuokuanApp extends StatelessWidget {
       title: 'Mat',
       theme: const DeskColors(false).theme,
       darkTheme: const DeskColors(true).theme,
-      themeMode: switch (work.appearance) {
-        Appearance.system => ThemeMode.system,
-        Appearance.light => ThemeMode.light,
-        Appearance.dark => ThemeMode.dark,
-      },
+      // Phones follow the reference app's dark canvas regardless of the
+      // desktop preference; the mobile pages are designed on near-black.
+      themeMode: Platform.isAndroid || Platform.isIOS
+          ? ThemeMode.dark
+          : switch (work.appearance) {
+              Appearance.system => ThemeMode.system,
+              Appearance.light => ThemeMode.light,
+              Appearance.dark => ThemeMode.dark,
+            },
       themeAnimationDuration: Duration.zero,
       home: Workbench(work: work, systemIntegration: systemIntegration),
     ),

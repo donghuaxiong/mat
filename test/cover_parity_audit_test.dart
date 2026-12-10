@@ -75,7 +75,9 @@ String _inputCoverFor(BrandWatermarkTemplate t) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('cover parity geometry audit', () async {
+  // Renders every brand template; ~22s alone, and the default 30s ceiling is
+  // not enough once the suite runs files in parallel.
+  test('cover parity geometry audit', timeout: const Timeout(Duration(minutes: 3)), () async {
     // Headless Flutter renders text with the Ahem stub unless a real face is
     // registered. Arial is metric-compatible with the Helvetica Neue the
     // templates ask for, so the covers' glyph widths line up. Text that leaves
