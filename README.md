@@ -111,6 +111,30 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 
 > APK 是 debug 签名，安装时需要允许「未知来源」。已经装过旧版本可以直接覆盖升级。
 
+### iOS
+
+```sh
+flutter run -d <device-id>          # 首次会自动跑 pod install
+flutter build ios --release         # 产物 build/ios/iphoneos/Runner.app
+```
+
+签名走 Xcode 自动管理：先在 **Xcode → Settings → Accounts** 登录 Apple ID，打开 `ios/Runner.xcworkspace`，在 `Signing & Capabilities` 里把 Team 设为你的团队，Xcode 会自动注册 App ID 并生成描述文件。之后命令行构建也能用同一份描述文件：
+
+```sh
+cd ios
+xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Release \
+  -destination "generic/platform=iOS" -derivedDataPath ../build/ios_device build
+
+xcrun devicectl device install app --device <UDID> \
+  ../build/ios_device/Build/Products/Release-iphoneos/Runner.app
+```
+
+免数据线的安装需要先在 Xcode 里把 iPhone 配成无线设备，`xcrun devicectl list devices` 能看到 `available (paired)` 即可。
+
+> 用免费个人团队（Personal Team）签名时，描述文件 **7 天过期**，到期应用无法启动，需要重新安装一次。想长期使用需要加入 Apple Developer Program。
+
+> 本项目关闭了 Flutter 的 Swift Package Manager（`flutter config --no-enable-swift-package-manager`）。SPM 解析会调用 `sandbox-exec`，在受限环境里会失败；iOS 依赖走 CocoaPods，不需要 SPM。
+
 ---
 
 ## 使用方法

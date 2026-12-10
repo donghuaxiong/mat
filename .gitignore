@@ -54,3 +54,8 @@ app.*.map.json
 
 # Agent workspace data
 /.workbuddy/
+
+# iOS build output
+/ios/Pods/
+/ios/.symlinks/
+/ios/Flutter/ephemeral/

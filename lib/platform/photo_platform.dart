@@ -255,9 +255,24 @@ class WindowsPhotoPlatform extends ChannelPhotoPlatform {
   }) => writeTextFileUnique(directory, name, content);
 }
 
+/// iOS: imports arrive as copies inside the app container through PHPicker,
+/// and finished frames are written to `Documents/Mat` before being mirrored
+/// into the photo library.
+class IOSPhotoPlatform extends ChannelPhotoPlatform {
+  const IOSPhotoPlatform();
+
+  @override
+  Future<String> saveTemplate({
+    required String directory,
+    required String name,
+    required String content,
+  }) => writeTextFileUnique(directory, name, content);
+}
+
 PhotoPlatform createPhotoPlatform() {
   if (Platform.isAndroid) return const AndroidPhotoPlatform();
   if (Platform.isWindows) return const WindowsPhotoPlatform();
+  if (Platform.isIOS) return const IOSPhotoPlatform();
   return const MacPhotoPlatform();
 }
 
