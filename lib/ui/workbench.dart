@@ -778,6 +778,7 @@ class _WorkbenchState extends State<Workbench> {
   /// have no other entry point on a small screen.
   Future<void> _mobileActions() async {
     final collageReady = w.photos.length >= 2 && !w.busy;
+    final multiReady = w.photos.isNotEmpty && !w.busy;
     final hasReport = w.lastReport != null;
     await showModalBottomSheet<void>(
       context: context,
@@ -816,6 +817,17 @@ class _WorkbenchState extends State<Workbench> {
                   : null,
             ),
             _MatAction(
+              icon: Icons.photo_size_select_large,
+              label: '多规格导出',
+              meta: multiReady ? '一次导出多套尺寸' : '批次里还没有照片',
+              onTap: multiReady
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      _mobileMultiExport();
+                    }
+                  : null,
+            ),
+            _MatAction(
               icon: Icons.swap_horiz_rounded,
               label: '模板与预设',
               meta: '导入、导出个人模板',
@@ -840,6 +852,33 @@ class _WorkbenchState extends State<Workbench> {
         ),
       ),
     );
+  }
+
+  /// Same spec picker as the desktop, minus the surrounding export dialog: on
+  /// a phone the batch is already chosen, so the only open question is which
+  /// sizes to write.
+  Future<void> _mobileMultiExport() async {
+    final targets = w.markedPhotos.isEmpty
+        ? w.photos.toList(growable: false)
+        : w.markedPhotos.toList(growable: false);
+    if (targets.isEmpty) return;
+    final selection = await showExportVariantsDialog(
+      context,
+      work: w,
+      photos: targets,
+    );
+    if (!mounted || selection == null) return;
+    try {
+      final report = await w.exportMultiple(
+        targets,
+        variants: selection.variants,
+        directory: selection.directory,
+        filenameStem: selection.filenameStem,
+      );
+      if (mounted) await _showReport(report);
+    } catch (e) {
+      if (mounted) w.note('导出失败：${stringifyError(e)}');
+    }
   }
 
   void _openPreview() {

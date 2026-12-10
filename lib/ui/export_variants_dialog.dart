@@ -110,6 +110,20 @@ class _VariantDialogState extends State<_VariantDialog> {
     _rows = widget.work.exportVariants.map(_VariantDraft.new).toList();
     _folder = widget.folder;
     _filenameStem = widget.filenameStem;
+    // The primary action is disabled until a folder is picked, and on a phone
+    // the picker sits below the fold — seed it with the platform default.
+    if (_folder == null) _primeFolder();
+  }
+
+  Future<void> _primeFolder() async {
+    try {
+      final suggested = await widget.work.platform.suggestedExportDirectory();
+      if (mounted && _folder == null && suggested != null) {
+        setState(() => _folder = suggested);
+      }
+    } catch (_) {
+      // Leave it unset; the explicit picker still works.
+    }
   }
 
   Future<void> _choose() async {
@@ -149,6 +163,9 @@ class _VariantDialogState extends State<_VariantDialog> {
   @override
   Widget build(BuildContext context) {
     final c = DeskColors.of(context);
+    // Under ~700dp the desktop rows no longer fit: labels truncate to "最…"
+    // and the footer buttons crowd each other.
+    final compact = MediaQuery.sizeOf(context).width < 700;
     final variants = [for (final row in _rows) row.options];
     final canExport = ExportVariant.acceptable(variants);
     final photoCount = widget.geometries.length;
@@ -172,37 +189,43 @@ class _VariantDialogState extends State<_VariantDialog> {
                   padding: EdgeInsets.only(top: 6),
                   child: Text('所选照片可能含 HDR，本版按 SDR 导出。'),
                 ),
+              if (compact) ...[
+                const SizedBox(height: 8),
+                _folderBlock(c, compact),
+                const SizedBox(height: 6),
+              ],
               const SizedBox(height: 10),
               for (final (i, row) in _rows.indexed)
                 Padding(
                   key: ObjectKey(row),
                   padding: const EdgeInsets.only(bottom: 9),
-                  child: _variantCard(c, row, i, variants[i]),
+                  child: _variantCard(c, row, i, variants[i], compact: compact),
                 ),
+              if (compact) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: DeskButton(
+                    '添加规格',
+                    icon: Icons.add,
+                    onTap: _rows.length >= ExportVariant.limit
+                        ? null
+                        : () => setState(_addVariant),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '后缀不可重复；用英文字母、数字、- 或 _。',
+                    style: c.meta(11),
+                  ),
+                ),
+              ] else
               Row(
                 children: [
                   DeskButton(
                     '添加规格',
                     icon: Icons.add,
-                    onTap: _rows.length >= ExportVariant.limit
-                        ? null
-                        : () => setState(() {
-                            final occupied = _rows
-                                .map((r) => r.suffix.trim().toLowerCase())
-                                .toSet();
-                            var n = _rows.length + 1;
-                            while (occupied.contains('out$n')) {
-                              n++;
-                            }
-                            _rows.add(
-                              _VariantDraft(
-                                ExportVariant(
-                                  suffix: 'out$n',
-                                  format: OutputFormat.png,
-                                ),
-                              ),
-                            );
-                          }),
+                    onTap: _rows.length >= ExportVariant.limit ? null : _addVariant,
                   ),
                   const SizedBox(width: 8),
                   const Flexible(child: Text('后缀不可重复；用英文字母、数字、- 或 _。')),
@@ -219,28 +242,10 @@ class _VariantDialogState extends State<_VariantDialog> {
                 ),
                 onChanged: (value) => _filenameStem = value,
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  DeskButton(
-                    '选择文件夹',
-                    icon: Icons.folder_open_outlined,
-                    onTap: _choosing ? null : _choose,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Tooltip(
-                      message: _folder ?? '尚未选择文件夹',
-                      child: Text(
-                        _folder?.split(Platform.pathSeparator).last ??
-                            '尚未选择文件夹',
-                        overflow: TextOverflow.ellipsis,
-                        style: c.meta(12),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              if (!compact) ...[
+                const SizedBox(height: 10),
+                _folderBlock(c, compact),
+              ],
               if (_error != null)
                 Text(_error!, style: TextStyle(color: c.danger)),
             ],
@@ -268,12 +273,69 @@ class _VariantDialogState extends State<_VariantDialog> {
     );
   }
 
+
+  Widget _folderBlock(DeskColors c, bool compact) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Row(
+        children: [
+          DeskButton(
+            '选择文件夹',
+            icon: Icons.folder_open_outlined,
+            onTap: _choosing ? null : _choose,
+          ),
+          if (!compact) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Tooltip(
+                message: _folder ?? '尚未选择文件夹',
+                child: Text(
+                  _folder?.split(Platform.pathSeparator).last ??
+                      '尚未选择文件夹',
+                  overflow: TextOverflow.ellipsis,
+                  style: c.meta(12),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+      if (compact)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            _folder?.split(Platform.pathSeparator).last ?? '尚未选择文件夹',
+            overflow: TextOverflow.ellipsis,
+            style: c.meta(11),
+          ),
+        ),
+    ],
+  );
+
+  void _addVariant() {
+    setState(() {
+      final occupied = _rows
+          .map((row) => row.suffix.trim().toLowerCase())
+          .toSet();
+      var n = _rows.length + 1;
+      while (occupied.contains('out$n')) {
+        n++;
+      }
+      _rows.add(
+        _VariantDraft(
+          ExportVariant(suffix: 'out$n', format: OutputFormat.png),
+        ),
+      );
+    });
+  }
+
   Widget _variantCard(
     DeskColors c,
     _VariantDraft row,
     int index,
-    ExportVariant variant,
-  ) => DecoratedBox(
+    ExportVariant variant, {
+    required bool compact,
+  }) => DecoratedBox(
     decoration: BoxDecoration(
       border: Border.all(color: c.line),
       borderRadius: BorderRadius.circular(8),
@@ -300,55 +362,108 @@ class _VariantDialogState extends State<_VariantDialog> {
               ),
             ],
           ),
-          Row(
-            children: [
-              Expanded(
-                child: GlassDropdown(
-                  value: row.format,
-                  expand: true,
-                  label: '格式',
-                  items: [
-                    for (final format in OutputFormat.values)
-                      DropdownMenuItem(
-                        value: format,
-                        child: Text(format.label),
-                      ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => row.format = value);
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  initialValue: row.edge,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(5),
-                  ],
-                  decoration: const InputDecoration(
-                    labelText: '最长边（px）',
-                    hintText: '留空＝原尺寸',
+          // Three side-by-side fields collapse to "最…" on a phone, so the
+          // suffix takes its own row once the dialog is narrow.
+          if (compact) ...[
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: GlassDropdown(
+                    value: row.format,
+                    expand: true,
+                    label: '格式',
+                    items: [
+                      for (final format in OutputFormat.values)
+                        DropdownMenuItem(
+                          value: format,
+                          child: Text(format.label),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => row.format = value);
+                    },
                   ),
-                  onChanged: (value) => setState(() => row.edge = value),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextFormField(
-                  initialValue: row.suffix,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
-                    LengthLimitingTextInputFormatter(20),
-                  ],
-                  decoration: const InputDecoration(labelText: '文件名后缀'),
-                  onChanged: (value) => setState(() => row.suffix = value),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    initialValue: row.edge,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(5),
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: '最长边',
+                      hintText: '原尺寸',
+                    ),
+                    onChanged: (value) => setState(() => row.edge = value),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              initialValue: row.suffix,
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+                LengthLimitingTextInputFormatter(20),
+              ],
+              decoration: const InputDecoration(labelText: '文件名后缀'),
+              onChanged: (value) => setState(() => row.suffix = value),
+            ),
+          ] else
+            Row(
+              children: [
+                Expanded(
+                  child: GlassDropdown(
+                    value: row.format,
+                    expand: true,
+                    label: '格式',
+                    items: [
+                      for (final format in OutputFormat.values)
+                        DropdownMenuItem(
+                          value: format,
+                          child: Text(format.label),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => row.format = value);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: row.edge,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(5),
+                    ],
+                    decoration: const InputDecoration(
+                      labelText: '最长边（px）',
+                      hintText: '留空＝原尺寸',
+                    ),
+                    onChanged: (value) => setState(() => row.edge = value),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    initialValue: row.suffix,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+                      LengthLimitingTextInputFormatter(20),
+                    ],
+                    decoration: const InputDecoration(labelText: '文件名后缀'),
+                    onChanged: (value) => setState(() => row.suffix = value),
+                  ),
+                ),
+              ],
+            ),
           if (row.format.lossy) ...[
             const SizedBox(height: 7),
             Row(
@@ -375,7 +490,9 @@ class _VariantDialogState extends State<_VariantDialog> {
             dense: true,
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(
-              widget.onlyComposite ? '多照片成片不继承单张拍摄信息' : '保留基础拍摄信息（不含 GPS）',
+              widget.onlyComposite
+                  ? '多照片成片不继承单张拍摄信息'
+                  : (compact ? '保留拍摄信息（无 GPS）' : '保留基础拍摄信息（不含 GPS）'),
             ),
             value: !widget.onlyComposite && row.preserve,
             onChanged: widget.onlyComposite
