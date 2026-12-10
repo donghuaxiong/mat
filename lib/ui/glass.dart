@@ -228,11 +228,23 @@ Future<T?> showGlassDialog<T>({
       // content floating in dead space; [IntrinsicHeight] makes the panel hug
       // its content while still clamping (and scrolling) when it is too tall.
       child: IntrinsicHeight(
-        child: GlassSurface(
-          radius: 26,
-          padding: const EdgeInsets.all(4),
-          child: builder(ctx),
-        ),
+        child: isCompactScreen(ctx)
+            // A blurred backdrop over a colourful template wall bleeds red and
+            // green through the sheet on phones; a solid panel keeps the text
+            // legible and the surface calm.
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0xFF17181A),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: const Color(0xFF2B2C30)),
+                ),
+                child: builder(ctx),
+              )
+            : GlassSurface(
+                radius: 26,
+                padding: const EdgeInsets.all(4),
+                child: builder(ctx),
+              ),
       ),
     ),
   );
