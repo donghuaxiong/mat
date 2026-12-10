@@ -611,15 +611,27 @@ class _WorkbenchState extends State<Workbench> {
                     onSelected: (value) {
                       if (value == 'all') w.markBatch(true);
                       if (value == 'none') w.markBatch(false);
+                      if (value == 'collage') _openCollage();
                       if (value == 'import') w.chooseAndImport();
                       if (value == 'clear') w.clearBatch();
                     },
-                    itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'all', child: Text('全选照片')),
-                      PopupMenuItem(value: 'none', child: Text('取消全选')),
-                      PopupMenuDivider(),
-                      PopupMenuItem(value: 'import', child: Text('导入更多照片')),
-                      PopupMenuItem(value: 'clear', child: Text('清空当前批次')),
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(value: 'all', child: Text('全选照片')),
+                      const PopupMenuItem(value: 'none', child: Text('取消全选')),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'collage',
+                        enabled: total >= 2 && !w.busy,
+                        child: const Text('拼成一张'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'import',
+                        child: Text('导入更多照片'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'clear',
+                        child: Text('清空当前批次'),
+                      ),
                     ],
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -758,6 +770,74 @@ class _WorkbenchState extends State<Workbench> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// Phone replacements for the desktop menus: collage and the export report
+  /// have no other entry point on a small screen.
+  Future<void> _mobileActions() async {
+    final collageReady = w.photos.length >= 2 && !w.busy;
+    final hasReport = w.lastReport != null;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder: (sheetContext) => Container(
+        decoration: const BoxDecoration(
+          color: _Ink.panel,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(sheetContext).padding.bottom + 8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: _Ink.line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
+            _MatAction(
+              icon: Icons.grid_view_rounded,
+              label: '拼图',
+              meta: collageReady ? '把选中的照片拼成一张' : '需要至少 2 张照片',
+              onTap: collageReady
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      _openCollage();
+                    }
+                  : null,
+            ),
+            _MatAction(
+              icon: Icons.swap_horiz_rounded,
+              label: '模板与预设',
+              meta: '导入、导出个人模板',
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                _openPresets();
+              },
+            ),
+            _MatAction(
+              icon: Icons.receipt_long_outlined,
+              label: '上次导出报告',
+              meta: hasReport ? '查看每张的处理结果' : '还没有导出过',
+              onTap: hasReport
+                  ? () {
+                      Navigator.of(sheetContext).pop();
+                      _showReport(w.lastReport!);
+                    }
+                  : null,
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
       ),
     );
   }
@@ -1042,8 +1122,8 @@ class _WorkbenchState extends State<Workbench> {
                 ),
                 _MatIconButton(
                   icon: Icons.more_horiz,
-                  tooltip: '预设与模板管理',
-                  onTap: w.busy ? null : _openPresets,
+                  tooltip: '更多操作',
+                  onTap: w.busy ? null : _mobileActions,
                 ),
                 FilledButton(
                   onPressed: w.canExport && !w.importing ? _exportDialog : null,
@@ -3329,6 +3409,63 @@ class _MatAddCell extends StatelessWidget {
               '继续导入',
               style: TextStyle(color: _Ink.muted, fontSize: 11),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _MatAction extends StatelessWidget {
+  const _MatAction({
+    required this.icon,
+    required this.label,
+    required this.meta,
+    this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final String meta;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: enabled ? _Ink.text : _Ink.muted),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: enabled ? _Ink.text : _Ink.muted,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    meta,
+                    style: const TextStyle(color: _Ink.muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            if (enabled)
+              const Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: _Ink.muted,
+              ),
           ],
         ),
       ),
