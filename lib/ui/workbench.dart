@@ -386,6 +386,7 @@ class _WorkbenchState extends State<Workbench> {
 
   @override
   void dispose() {
+    _search.dispose();
     if (_finderPlatform != null) {
       _releaseFinderScopes(
         {..._finderPending, ...w.photos.map((p) => p.source.path)}.toList(),
@@ -409,6 +410,8 @@ class _WorkbenchState extends State<Workbench> {
   _MobilePage _page = _MobilePage.gallery;
   int _galleryTab = 0;
   int _editorTab = 0;
+  int _previewIndex = 0;
+  final TextEditingController _search = TextEditingController();
 
   Widget _mobileBody(BuildContext context, DeskColors c, BoxConstraints box) {
     return ColoredBox(
@@ -416,6 +419,7 @@ class _WorkbenchState extends State<Workbench> {
       child: switch (_page) {
         _MobilePage.gallery => _mobileGallery(context),
         _MobilePage.pick => _mobilePick(context),
+        _MobilePage.preview => _mobilePreview(context),
         _MobilePage.editor => _mobileEditor(context, box),
       },
     );
@@ -425,14 +429,20 @@ class _WorkbenchState extends State<Workbench> {
   /// empty-state hint — the product starts from the look, not from the photo.
   Widget _mobileGallery(BuildContext context) {
     final favorite = w.favoriteTemplates;
-    final listed = _galleryTab == 0
+    final query = _search.text.trim().toLowerCase();
+    final base = _galleryTab == 0
         ? FrameTemplate.all
         : FrameTemplate.all.where((t) => favorite.contains(t.id)).toList();
+    final listed = query.isEmpty
+        ? base
+        : base
+              .where((t) => t.searchText.toLowerCase().contains(query))
+              .toList();
     final recent = w.recentTemplates
         .map(FrameTemplate.byId)
-        .whereType<FrameTemplate>()
         .take(8)
         .toList();
+    final searching = query.isNotEmpty;
     final groups = <String, List<FrameTemplate>>{};
     for (final template in listed) {
       groups.putIfAbsent(template.category, () => []).add(template);
@@ -484,17 +494,30 @@ class _WorkbenchState extends State<Workbench> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          if (recent.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _MatSearchField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 16),
+          if (!searching && recent.isNotEmpty) ...[
             const _MatSectionTitle('最近使用'),
-            const SizedBox(height: 8),
-            _MatGrid(
+            const SizedBox(height: 9),
+            _MatRecentRow(
               templates: recent,
               favorite: favorite,
               onTap: _pickTemplate,
             ),
             const SizedBox(height: 20),
           ],
+          if (searching)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                '找到 ${listed.length} 个模板',
+                style: const TextStyle(color: _Ink.muted, fontSize: 12),
+              ),
+            ),
           for (final entry in groups.entries) ...[
             _MatSectionTitle(entry.key),
             const SizedBox(height: 8),
@@ -506,12 +529,12 @@ class _WorkbenchState extends State<Workbench> {
             const SizedBox(height: 20),
           ],
           if (listed.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 48),
               child: Center(
                 child: Text(
-                  '还没有收藏的模板',
-                  style: TextStyle(color: _Ink.muted, fontSize: 13),
+                  searching ? '没有匹配的模板' : '还没有收藏的模板',
+                  style: const TextStyle(color: _Ink.muted, fontSize: 13),
                 ),
               ),
             ),
@@ -545,12 +568,35 @@ class _WorkbenchState extends State<Workbench> {
                 ),
                 const SizedBox(width: 2),
                 Expanded(
-                  child: Text(
-                    total == 0 ? '选择照片' : '当前批次 · $total 张',
-                    style: const TextStyle(
-                      color: _Ink.text,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                  child: PopupMenuButton<String>(
+                    tooltip: '批次操作',
+                    color: _Ink.card,
+                    position: PopupMenuPosition.under,
+                    onSelected: (value) {
+                      if (value == 'import') w.chooseAndImport();
+                      if (value == 'clear') w.clearBatch();
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'import', child: Text('导入更多照片')),
+                      PopupMenuItem(value: 'clear', child: Text('清空当前批次')),
+                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          total == 0 ? '选择照片' : '当前批次 · $total 张',
+                          style: const TextStyle(
+                            color: _Ink.text,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Icon(
+                          Icons.expand_more,
+                          color: _Ink.muted,
+                          size: 18,
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -618,9 +664,7 @@ class _WorkbenchState extends State<Workbench> {
               children: [
                 Expanded(
                   child: TextButton(
-                    onPressed: marked == 0
-                        ? null
-                        : () => setState(() => _page = _MobilePage.editor),
+                    onPressed: marked == 0 ? null : _openPreview,
                     style: TextButton.styleFrom(
                       foregroundColor: _Ink.text,
                       disabledForegroundColor: _Ink.muted,
@@ -653,6 +697,139 @@ class _WorkbenchState extends State<Workbench> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openPreview() {
+    final marked = w.markedPhotos;
+    if (marked.isEmpty) return;
+    final index = w.photos.indexOf(marked.first);
+    if (index >= 0) w.select(index);
+    setState(() {
+      _previewIndex = 0;
+      _page = _MobilePage.preview;
+    });
+  }
+
+  void _stepPreview(int delta) {
+    final marked = w.markedPhotos;
+    if (marked.isEmpty) return;
+    final next = (_previewIndex + delta).clamp(0, marked.length - 1);
+    final index = w.photos.indexOf(marked[next]);
+    if (index >= 0) w.select(index);
+    setState(() => _previewIndex = next);
+  }
+
+  /// One photo at a time, like the reference: close on the left, confirm on the
+  /// right, and a filmstrip to jump between the picked frames.
+  Widget _mobilePreview(BuildContext context) {
+    final marked = w.markedPhotos;
+    if (marked.isEmpty) {
+      return _mobilePick(context);
+    }
+    final index = _previewIndex.clamp(0, marked.length - 1);
+    final entry = w.current;
+    final last = index == marked.length - 1;
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 10, 6),
+            child: Row(
+              children: [
+                _MatIconButton(
+                  icon: Icons.close,
+                  tooltip: '返回选择',
+                  onTap: () => setState(() => _page = _MobilePage.pick),
+                ),
+                Expanded(
+                  child: Center(
+                    child: Text(
+                      '${index + 1}/${marked.length}',
+                      style: const TextStyle(
+                        color: _Ink.muted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: last
+                      ? () => setState(() => _page = _MobilePage.pick)
+                      : () => _stepPreview(1),
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: _Ink.gold,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.check,
+                      color: _Ink.onGold,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 8,
+              ),
+              child: entry == null
+                  ? const SizedBox.shrink()
+                  : Proof(
+                      key: ObjectKey(entry),
+                      entry: entry,
+                      secondaryEntry: w.brandSecondaryFor(entry),
+                      thirdEntry: w.brandThirdFor(entry),
+                      style: w.styleFor(entry),
+                      logo: w.logo,
+                      onStage: true,
+                    ),
+            ),
+          ),
+          SizedBox(
+            height: 76,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              scrollDirection: Axis.horizontal,
+              itemCount: marked.length,
+              separatorBuilder: (context, i) => const SizedBox(width: 6),
+              itemBuilder: (context, i) {
+                final photo = marked[i];
+                return GestureDetector(
+                  onTap: () {
+                    final target = w.photos.indexOf(photo);
+                    if (target >= 0) w.select(target);
+                    setState(() => _previewIndex = i);
+                  },
+                  child: Container(
+                    width: 56,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(
+                        color: i == index ? _Ink.gold : Colors.transparent,
+                        width: 2,
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: RawImage(image: photo.thumb, fit: BoxFit.cover),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -2495,7 +2672,7 @@ class _TemplateStripState extends State<_TemplateStrip> {
 
 
 
-enum _MobilePage { gallery, pick, editor }
+enum _MobilePage { gallery, pick, preview, editor }
 
 /// Palette for the phone surfaces. The desktop workbench keeps its own tokens;
 /// mobile follows the reference app's near-black canvas and warm gold accent.
@@ -2768,6 +2945,88 @@ class _MatTemplatePanel extends StatelessWidget {
           onTap: () => onTap(template),
         );
       },
+    );
+  }
+}
+
+
+class _MatSearchField extends StatelessWidget {
+  const _MatSearchField({required this.controller, required this.onChanged});
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: _Ink.card,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: _Ink.line),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.search, color: _Ink.muted, size: 18),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: controller,
+              onChanged: onChanged,
+              style: const TextStyle(color: _Ink.text, fontSize: 13),
+              cursorColor: _Ink.gold,
+              decoration: const InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: '搜索模板、品牌或系列',
+                hintStyle: TextStyle(color: _Ink.muted, fontSize: 13),
+              ),
+            ),
+          ),
+          if (controller.text.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                controller.clear();
+                onChanged('');
+              },
+              child: const Icon(Icons.close, color: _Ink.muted, size: 16),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MatRecentRow extends StatelessWidget {
+  const _MatRecentRow({
+    required this.templates,
+    required this.favorite,
+    required this.onTap,
+  });
+  final List<FrameTemplate> templates;
+  final Set<String> favorite;
+  final ValueChanged<FrameTemplate> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 132,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: templates.length,
+        separatorBuilder: (context, index) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final template = templates[index];
+          return SizedBox(
+            width: 96,
+            child: _MatTemplateTile(
+              template: template,
+              isFavorite: favorite.contains(template.id),
+              onTap: () => onTap(template),
+            ),
+          );
+        },
+      ),
     );
   }
 }
