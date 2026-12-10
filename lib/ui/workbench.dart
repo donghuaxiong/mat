@@ -414,6 +414,9 @@ class _WorkbenchState extends State<Workbench> {
   int _previewIndex = 0;
   final TextEditingController _search = TextEditingController();
   final PageController _pager = PageController();
+  /// Paths already ticked off in the current review pass. Pruned against the
+  /// live batch on every open, so it never outlives the photos it describes.
+  final Set<String> _reviewed = {};
 
   Widget _mobileBody(BuildContext context, DeskColors c, BoxConstraints box) {
     return ColoredBox(
@@ -606,10 +609,15 @@ class _WorkbenchState extends State<Workbench> {
                     color: _Ink.panel,
                     position: PopupMenuPosition.under,
                     onSelected: (value) {
+                      if (value == 'all') w.markBatch(true);
+                      if (value == 'none') w.markBatch(false);
                       if (value == 'import') w.chooseAndImport();
                       if (value == 'clear') w.clearBatch();
                     },
                     itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'all', child: Text('全选照片')),
+                      PopupMenuItem(value: 'none', child: Text('取消全选')),
+                      PopupMenuDivider(),
                       PopupMenuItem(value: 'import', child: Text('导入更多照片')),
                       PopupMenuItem(value: 'clear', child: Text('清空当前批次')),
                     ],
@@ -692,6 +700,7 @@ class _WorkbenchState extends State<Workbench> {
                       return _MatPhotoCell(
                         photo: photo,
                         order: w.markedPhotos.indexOf(photo),
+                        reviewed: _reviewed.contains(photo.source.path),
                         onTap: () => w.toggleMarked(photo),
                       );
                     },
@@ -756,6 +765,9 @@ class _WorkbenchState extends State<Workbench> {
   void _openPreview() {
     final marked = w.markedPhotos;
     if (marked.isEmpty) return;
+    _reviewed.retainWhere(
+      (path) => w.photos.any((photo) => photo.source.path == path),
+    );
     final index = w.photos.indexOf(marked.first);
     if (index >= 0) w.select(index);
     setState(() {
@@ -765,6 +777,44 @@ class _WorkbenchState extends State<Workbench> {
     if (_pager.hasClients) {
       _pager.jumpToPage(0);
     }
+  }
+
+  /// The check means "this frame is fine, move on". On the last frame it
+  /// closes the review and reports how much was ticked off, so the action has
+  /// a visible result instead of silently advancing.
+  void _confirmCurrent() {
+    final marked = w.markedPhotos;
+    if (marked.isEmpty) return;
+    final index = _previewIndex.clamp(0, marked.length - 1);
+    final photo = marked[index];
+    setState(() => _reviewed.add(photo.source.path));
+    if (index < marked.length - 1) {
+      _pager.nextPage(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    final done = marked
+        .where((photo) => _reviewed.contains(photo.source.path))
+        .length;
+    setState(() => _page = _MobilePage.pick);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          // Clear the fixed action bar, otherwise the report covers the very
+          // buttons it is reporting about.
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 78),
+          backgroundColor: _Ink.card,
+          content: Text(
+            '已确认 $done/${marked.length} 张',
+            style: const TextStyle(color: _Ink.text, fontSize: 13),
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   void _showPreviewAt(int position) {
@@ -782,7 +832,9 @@ class _WorkbenchState extends State<Workbench> {
       return _mobilePick(context);
     }
     final index = _previewIndex.clamp(0, marked.length - 1);
-    final last = index == marked.length - 1;
+    final reviewed = marked
+        .where((photo) => _reviewed.contains(photo.source.path))
+        .length;
     return SafeArea(
       child: Column(
         children: [
@@ -798,7 +850,9 @@ class _WorkbenchState extends State<Workbench> {
                 Expanded(
                   child: Center(
                     child: Text(
-                      '${index + 1} / ${marked.length}',
+                      reviewed == 0
+                          ? '${index + 1} / ${marked.length}'
+                          : '${index + 1} / ${marked.length} · 已确认 $reviewed',
                       style: const TextStyle(
                         color: _Ink.muted,
                         fontSize: 13,
@@ -808,12 +862,7 @@ class _WorkbenchState extends State<Workbench> {
                   ),
                 ),
                 GestureDetector(
-                  onTap: last
-                      ? () => setState(() => _page = _MobilePage.pick)
-                      : () => _pager.nextPage(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                        ),
+                  onTap: _confirmCurrent,
                   behavior: HitTestBehavior.opaque,
                   child: Container(
                     width: 36,
@@ -891,12 +940,39 @@ class _WorkbenchState extends State<Workbench> {
                         width: i == index ? 2 : 1,
                       ),
                     ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
-                      child: ColoredBox(
-                        color: _Ink.bg,
-                        child: RawImage(image: photo.thumb, fit: BoxFit.contain),
-                      ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: ColoredBox(
+                            color: _Ink.bg,
+                            child: RawImage(
+                              image: photo.thumb,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                        ),
+                        if (_reviewed.contains(photo.source.path))
+                          Positioned(
+                            right: 2,
+                            bottom: 2,
+                            child: Container(
+                              width: 13,
+                              height: 13,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(
+                                color: _Ink.gold,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.check,
+                                size: 9,
+                                color: _Ink.onGold,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 );
@@ -2993,9 +3069,11 @@ class _MatPhotoCell extends StatelessWidget {
     required this.photo,
     required this.order,
     required this.onTap,
+    this.reviewed = false,
   });
   final PhotoEntry photo;
   final int order;
+  final bool reviewed;
   final VoidCallback onTap;
 
   @override
@@ -3054,6 +3132,25 @@ class _MatPhotoCell extends StatelessWidget {
                     ),
                   ),
           ),
+          if (reviewed)
+            Positioned(
+              right: 5,
+              top: 5,
+              child: Container(
+                width: 15,
+                height: 15,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: _Ink.gold,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.check,
+                  size: 10,
+                  color: _Ink.onGold,
+                ),
+              ),
+            ),
         ],
       ),
     );
