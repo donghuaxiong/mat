@@ -538,12 +538,21 @@ class _WorkbenchState extends State<Workbench> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
+                if (!searching && w.photos.isNotEmpty) ...[
+                  _MatContinueCard(
+                    count: w.photos.length,
+                    template: w.style.template,
+                    onTap: () => setState(() => _page = _MobilePage.editor),
+                  ),
+                  const SizedBox(height: 20),
+                ],
                 if (!searching && recent.isNotEmpty)
                   section('最近使用', [
                     _MatRecentRow(
                       templates: recent,
                       favorite: favorite,
                       onTap: _pickTemplate,
+                      activeId: w.photos.isEmpty ? null : w.style.template.id,
                     ),
                   ]),
                 if (searching)
@@ -560,6 +569,9 @@ class _WorkbenchState extends State<Workbench> {
                       templates: entry.value,
                       favorite: favorite,
                       onTap: _pickTemplate,
+                      activeId: w.photos.isEmpty
+                          ? null
+                          : w.style.template.id,
                     ),
                   ]),
                 if (listed.isEmpty)
@@ -583,7 +595,10 @@ class _WorkbenchState extends State<Workbench> {
   void _pickTemplate(FrameTemplate template) {
     w.useTemplate(template.id);
     setState(() {
-      _page = _MobilePage.pick;
+      // With a batch already loaded the photos are the stable context and the
+      // template is the thing being swapped: no reason to walk back through
+      // photo selection every time.
+      _page = w.photos.isEmpty ? _MobilePage.pick : _MobilePage.editor;
       _editorTab = 0;
     });
   }
@@ -3078,10 +3093,12 @@ class _MatGrid extends StatelessWidget {
     required this.templates,
     required this.favorite,
     required this.onTap,
+    this.activeId,
   });
   final List<FrameTemplate> templates;
   final Set<String> favorite;
   final ValueChanged<FrameTemplate> onTap;
+  final String? activeId;
 
   @override
   Widget build(BuildContext context) {
@@ -3101,6 +3118,7 @@ class _MatGrid extends StatelessWidget {
         return _MatTemplateTile(
           template: template,
           isFavorite: favorite.contains(template.id),
+          selected: template.id == activeId,
           onTap: () => onTap(template),
         );
       },
@@ -3286,24 +3304,114 @@ class _MatTemplatePanel extends StatelessWidget {
     final style = work.current == null
         ? work.style
         : work.editableStyleFor(work.current!);
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
-        childAspectRatio: .72,
-      ),
-      itemCount: FrameTemplate.all.length,
-      itemBuilder: (context, index) {
-        final template = FrameTemplate.all[index];
-        return _MatTemplateTile(
-          template: template,
-          isFavorite: work.favoriteTemplates.contains(template.id),
-          selected: template.id == style.template.id,
-          onTap: () => onTap(template),
-        );
-      },
+    final current = style.template;
+    return Column(
+      children: [
+        // Pinned summary: in a 248-item grid the marked cell is often dozens of
+        // screens away, which reads as "the template I picked disappeared".
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 42,
+                height: 58,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(5),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'assets/previews/${current.id}.webp',
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) =>
+                            const ColoredBox(color: Color(0xFF232427)),
+                      ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: _Ink.gold, width: 1.5),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            current.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _Ink.text,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _Ink.gold.withValues(alpha: .16),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            '使用中',
+                            style: TextStyle(
+                              color: _Ink.gold,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${current.category} · 点下方任一模板即可替换，照片与勾选不变',
+                      maxLines: 2,
+                      style: const TextStyle(color: _Ink.muted, fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: _Ink.line),
+        Expanded(
+          child: GridView.builder(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: .72,
+            ),
+            itemCount: FrameTemplate.all.length,
+            itemBuilder: (context, index) {
+              final template = FrameTemplate.all[index];
+              return _MatTemplateTile(
+                template: template,
+                isFavorite: work.favoriteTemplates.contains(template.id),
+                selected: template.id == current.id,
+                onTap: () => onTap(template),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -3361,10 +3469,12 @@ class _MatRecentRow extends StatelessWidget {
     required this.templates,
     required this.favorite,
     required this.onTap,
+    this.activeId,
   });
   final List<FrameTemplate> templates;
   final Set<String> favorite;
   final ValueChanged<FrameTemplate> onTap;
+  final String? activeId;
 
   @override
   Widget build(BuildContext context) {
@@ -3381,6 +3491,7 @@ class _MatRecentRow extends StatelessWidget {
             child: _MatTemplateTile(
               template: template,
               isFavorite: favorite.contains(template.id),
+              selected: template.id == activeId,
               onTap: () => onTap(template),
             ),
           );
@@ -3505,6 +3616,77 @@ class _MatAction extends StatelessWidget {
                 size: 18,
                 color: _Ink.muted,
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Shown on the gallery while a batch is loaded: the batch survives navigation,
+/// so the home screen has to say so instead of looking freshly reset.
+class _MatContinueCard extends StatelessWidget {
+  const _MatContinueCard({
+    required this.count,
+    required this.template,
+    required this.onTap,
+  });
+  final int count;
+  final FrameTemplate template;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: _Ink.card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: _Ink.gold.withValues(alpha: .35)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 38,
+              height: 52,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: Image.asset(
+                  'assets/previews/${template.id}.webp',
+                  fit: BoxFit.cover,
+                  errorBuilder: (context, error, stack) =>
+                      const ColoredBox(color: Color(0xFF232427)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '继续编辑 · $count 张',
+                    style: const TextStyle(
+                      color: _Ink.text,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '当前 ${template.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: _Ink.muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 20, color: _Ink.gold),
           ],
         ),
       ),
