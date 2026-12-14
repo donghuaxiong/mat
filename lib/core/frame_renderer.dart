@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import 'models.dart';
+import 'photo_paint.dart';
 import 'brand_assets.dart';
 import 'brand_camera_pages.dart';
 
@@ -1022,7 +1023,7 @@ class FrameRenderer {
         image,
         source,
         bounds.inflate(s * .12),
-        Paint()
+        photoPaint(style)
           ..imageFilter = ui.ImageFilter.blur(
             sigmaX: s * .042,
             sigmaY: s * .042,
@@ -1089,7 +1090,7 @@ class FrameRenderer {
       image,
       Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       p,
-      Paint()
+      photoPaint(style)
         ..filterQuality =
             !smoothPhoto && image.width == p.width && image.height == p.height
             ? FilterQuality.none
@@ -1653,7 +1654,7 @@ class FrameRenderer {
             image,
             sourceRect,
             bounds,
-            Paint()
+            photoPaint(style)
               ..imageFilter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma)
               ..filterQuality = FilterQuality.low,
           );
@@ -1755,7 +1756,7 @@ class FrameRenderer {
                 image.height.toDouble(),
               ),
               dest,
-              Paint()..filterQuality = FilterQuality.medium,
+              photoPaint(style)..filterQuality = FilterQuality.medium,
             );
             final x = body.left + bodyW * .87;
             c.drawCircle(

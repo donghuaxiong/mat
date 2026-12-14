@@ -37,6 +37,7 @@ class Proof extends StatelessWidget {
     final effective = original
         ? style.copyWith(
             border: false,
+            look: PhotoLook.none,
             watermark: false,
             canvasAspect: CanvasAspect.natural,
           )
@@ -51,8 +52,12 @@ class Proof extends StatelessWidget {
       return Center(
         child: Text(
           template.requiresThirdPhoto
-              ? (thumb ? '需三张不同照片' : '此款需要三张不同照片\n请在右侧选择中段和底段')
-              : (thumb ? '需要第二张照片' : '此款需要两张不同照片\n请在右侧选择第二张照片'),
+              ? (thumb
+                    ? '需三张不同照片'
+                    : '此款需要三张不同照片\n请在${MediaQuery.sizeOf(context).width < 720 ? '「细节」' : '右侧面板'}中选择中段和底段')
+              : (thumb
+                    ? '需要第二张照片'
+                    : '此款需要两张不同照片\n请在${MediaQuery.sizeOf(context).width < 720 ? '「细节」' : '右侧面板'}中选择第二张照片'),
           textAlign: TextAlign.center,
           style: DeskColors.of(context).meta(thumb ? 10 : 13),
         ),
@@ -367,6 +372,52 @@ class _ProofPainter extends CustomPainter {
       old.secondaryPhoto != secondaryPhoto ||
       old.thirdImage != thirdImage ||
       old.thirdPhoto != thirdPhoto;
+}
+
+/// Only mounted by lazy editing grids/strips. Before import the gallery uses
+/// bundled examples; after import we can compare the same un-cropped image.
+class TemplateProof extends StatelessWidget {
+  const TemplateProof({super.key, required this.work, required this.template});
+  final Workspace work;
+  final FrameTemplate template;
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = work.current;
+    if (entry == null) return TemplateIllustration(template: template);
+    final current = work.styleFor(entry);
+    final style = current.templateId == template.id
+        ? current
+        : current.copyWith(
+            templateId: template.id,
+            clearSolid: entry.templateOverride == null,
+          );
+    final needsPair =
+        template is BrandWatermarkTemplate &&
+        (template as BrandWatermarkTemplate).requiresSecondPhoto;
+    final secondary = work.brandSecondaryFor(entry);
+    final third = work.brandThirdFor(entry);
+    if (style.border &&
+        needsPair &&
+        (secondary == null ||
+            ((template as BrandWatermarkTemplate).requiresThirdPhoto &&
+                third == null))) {
+      return TemplateIllustration(template: template);
+    }
+    return Semantics(
+      label: template.name,
+      child: ClipRect(
+        child: Proof(
+          entry: entry,
+          style: style,
+          thumb: true,
+          logo: work.logo,
+          secondaryEntry: secondary,
+          thirdEntry: third,
+        ),
+      ),
+    );
+  }
 }
 
 class TemplateIllustration extends StatelessWidget {

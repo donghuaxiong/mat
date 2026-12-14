@@ -165,13 +165,14 @@ class _VariantDialogState extends State<_VariantDialog> {
     final c = DeskColors.of(context);
     // Under ~700dp the desktop rows no longer fit: labels truncate to "最…"
     // and the footer buttons crowd each other.
-    final compact = MediaQuery.sizeOf(context).width < 700;
+    final compact = isCompactScreen(context);
     final variants = [for (final row in _rows) row.options];
     final canExport = ExportVariant.acceptable(variants);
     final photoCount = widget.geometries.length;
     return PopScope(
       canPop: !_choosing,
       child: AlertDialog(
+        insetPadding: compact ? EdgeInsets.zero : null,
         title: const Text('多规格导出'),
         scrollable: true,
         content: SizedBox(
@@ -214,23 +215,22 @@ class _VariantDialogState extends State<_VariantDialog> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '后缀不可重复；用英文字母、数字、- 或 _。',
-                    style: c.meta(11),
-                  ),
+                  child: Text('后缀不可重复；用英文字母、数字、- 或 _。', style: c.meta(11)),
                 ),
               ] else
-              Row(
-                children: [
-                  DeskButton(
-                    '添加规格',
-                    icon: Icons.add,
-                    onTap: _rows.length >= ExportVariant.limit ? null : _addVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  const Flexible(child: Text('后缀不可重复；用英文字母、数字、- 或 _。')),
-                ],
-              ),
+                Row(
+                  children: [
+                    DeskButton(
+                      '添加规格',
+                      icon: Icons.add,
+                      onTap: _rows.length >= ExportVariant.limit
+                          ? null
+                          : _addVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    const Flexible(child: Text('后缀不可重复；用英文字母、数字、- 或 _。')),
+                  ],
+                ),
               const SizedBox(height: 12),
               TextFormField(
                 initialValue: _filenameStem,
@@ -273,7 +273,6 @@ class _VariantDialogState extends State<_VariantDialog> {
     );
   }
 
-
   Widget _folderBlock(DeskColors c, bool compact) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -290,8 +289,7 @@ class _VariantDialogState extends State<_VariantDialog> {
               child: Tooltip(
                 message: _folder ?? '尚未选择文件夹',
                 child: Text(
-                  _folder?.split(Platform.pathSeparator).last ??
-                      '尚未选择文件夹',
+                  _folder?.split(Platform.pathSeparator).last ?? '尚未选择文件夹',
                   overflow: TextOverflow.ellipsis,
                   style: c.meta(12),
                 ),
@@ -322,9 +320,7 @@ class _VariantDialogState extends State<_VariantDialog> {
         n++;
       }
       _rows.add(
-        _VariantDraft(
-          ExportVariant(suffix: 'out$n', format: OutputFormat.png),
-        ),
+        _VariantDraft(ExportVariant(suffix: 'out$n', format: OutputFormat.png)),
       );
     });
   }
@@ -455,7 +451,9 @@ class _VariantDialogState extends State<_VariantDialog> {
                   child: TextFormField(
                     initialValue: row.suffix,
                     inputFormatters: [
-                      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+                      FilteringTextInputFormatter.allow(
+                        RegExp(r'[A-Za-z0-9_-]'),
+                      ),
                       LengthLimitingTextInputFormatter(20),
                     ],
                     decoration: const InputDecoration(labelText: '文件名后缀'),

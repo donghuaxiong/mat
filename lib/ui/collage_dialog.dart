@@ -70,17 +70,23 @@ class _CollageDialogState extends State<_CollageDialog> {
     super.initState();
     final work = widget.work;
     _available = List.of(work.photos);
-    _selected = _available.take(2).toList();
+    final picked = work.markedPhotos;
+    _selected = picked.length >= 2
+        ? picked.take(12).toList()
+        : _available.take(2).toList();
+    if (picked.length > 12) _layoutNotice = '拼图最多 12 张，已选用前 12 张。';
     _sources = {
       for (final (index, entry) in _available.indexed)
         entry: CollagePhoto(
           photo: entry.displayed,
-          style: work.styleFor(entry, ordinal: index + 1),
+          style: work
+              .styleFor(entry, ordinal: index + 1)
+              .copyWith(look: PhotoLook.none),
           palette: entry.palette,
         ),
     };
     _thumbnails = {for (final photo in _available) photo: photo.thumb.clone()};
-    _style = work.style;
+    _style = work.style.copyWith(look: PhotoLook.none);
     _logo = work.logo?.clone();
     _queuePreview();
   }
@@ -334,11 +340,13 @@ class _CollageDialogState extends State<_CollageDialog> {
   Widget build(BuildContext context) {
     final c = DeskColors.of(context);
     final canExport = !_working && _selected.length >= 2;
+    final compact = isCompactScreen(context);
     return PopScope(
       canPop: !_working,
       child: Dialog(
+        insetPadding: compact ? EdgeInsets.zero : null,
         child: SizedBox(
-          width: dialogWidth(context, 760),
+          width: compact ? double.infinity : dialogWidth(context, 760),
           height: dialogHeight(context, 528),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -348,17 +356,25 @@ class _CollageDialogState extends State<_CollageDialog> {
                 child: Row(
                   children: [
                     Text('拼图水印', style: c.label(16, FontWeight.w700)),
-                    const Spacer(),
-                    Text(_dimension, style: c.meta(12)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _dimension,
+                        style: c.meta(12),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
                   ],
                 ),
               ),
               const Divider(height: 1),
               Expanded(
-                child: Row(
+                child: Flex(
+                  direction: compact ? Axis.vertical : Axis.horizontal,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(
+                      flex: 2,
                       child: Semantics(
                         container: true,
                         label: '拼图成片预览',
@@ -371,20 +387,33 @@ class _CollageDialogState extends State<_CollageDialog> {
                         ),
                       ),
                     ),
-                    const VerticalDivider(width: 1),
-                    SizedBox(width: 282, child: _settings(c)),
+                    if (compact) ...[
+                      const Divider(height: 1),
+                      Expanded(flex: 3, child: _settings(c)),
+                    ] else ...[
+                      const VerticalDivider(width: 1),
+                      SizedBox(width: 282, child: _settings(c)),
+                    ],
                   ],
                 ),
               ),
               const Divider(height: 1),
+              if (compact)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                  child: _status(c),
+                ),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
+                padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 8 : 16,
                   vertical: 10,
                 ),
                 child: Row(
                   children: [
-                    Expanded(child: _status(c)),
+                    if (compact)
+                      const Spacer()
+                    else
+                      Expanded(child: _status(c)),
                     if (_output != null && _directory != null)
                       TextButton(
                         onPressed: () =>

@@ -10,6 +10,7 @@ import '../core/workspace.dart';
 import 'desk_theme.dart';
 import 'layer_dialog.dart';
 import 'logo_dialog.dart';
+import 'look_picker.dart';
 import 'preset_library.dart';
 
 class Inspector extends StatefulWidget {
@@ -24,8 +25,8 @@ class Inspector extends StatefulWidget {
   final double width;
   final VoidCallback? onPresetLibrary;
 
-  /// Names of the top-level sections to render. Null shows everything, which
-  /// is what the desktop rail wants; the mobile editor passes one tab's worth.
+  /// Names of the top-level sections to render. Null shows everything, while
+  /// the two workbenches pass one tab at a time.
   final Set<String>? sections;
   @override
   State<Inspector> createState() => _InspectorState();
@@ -67,7 +68,7 @@ class _InspectorState extends State<Inspector> {
   }
 
   Future<void> _save() async {
-    final captured = _textStyle;
+    final captured = w.style;
     final controller = TextEditingController(text: captured.template.name);
     final name = await showGlassDialog<String>(
       context: context,
@@ -1401,6 +1402,7 @@ class _InspectorState extends State<Inspector> {
   @override
   Widget build(BuildContext context) {
     final c = DeskColors.of(context);
+    final tabbed = widget.sections != null;
     final photo = w.current;
     final style = w.style;
     final effective = photo == null ? style : w.editableStyleFor(photo);
@@ -1418,26 +1420,273 @@ class _InspectorState extends State<Inspector> {
         branded?.layout == BrandWatermarkLayout.hasselbladLeafPaper;
     final autumnBar = branded?.layout == BrandWatermarkLayout.sonyMidAutumnBar;
     final fields = photo?.displayed.fields ?? {};
+    Widget templateSettings() => _section(
+      c,
+      '当前模板',
+      trailing: Text(effective.template.category, style: c.meta()),
+      children: [
+        if (photo != null)
+          Row(
+            children: [
+              Expanded(child: Text('仅本张模板', style: c.meta(12))),
+              _switch(
+                '仅本张模板',
+                photo.templateOverride != null,
+                w.setCurrentTemplateException,
+              ),
+            ],
+          ),
+        Semantics(
+          label: '当前模板',
+          child: GlassDropdown(
+            key: ValueKey(effective.templateId),
+            value: effective.templateId,
+            expand: true,
+            items: FrameTemplate.all
+                .map(
+                  (t) => DropdownMenuItem(
+                    value: t.id,
+                    child: Text(t.label, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) => v == null ? null : w.useTemplate(v),
+          ),
+        ),
+        if (recipe?.calendar == true) ...[
+          const SizedBox(height: 6),
+          Text('月历按本张拍摄日期绘制，缺少有效日期时不显示。', style: c.meta(11)),
+          const SizedBox(height: 4),
+          DeskSegments<CalendarWeekStart>(
+            compact: true,
+            value: style.calendarWeekStart,
+            choices: [
+              for (final day in CalendarWeekStart.values)
+                DeskSegment(day, '${day.label}开头'),
+            ],
+            onChanged: (value) =>
+                w.setStyle(style.copyWith(calendarWeekStart: value)),
+          ),
+        ],
+        if (recipe?.content == RecipeContent.year ||
+            recipe?.content == RecipeContent.month)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('题字来自本张拍摄日期；缺少有效日期时不会显示年份或月份。', style: c.meta(11)),
+          ),
+        if (recipe?.content == RecipeContent.longNote)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('署名用作标题，副标题支持多行说明；超出卡片空间会省略。', style: c.meta(11)),
+          ),
+        if (recipe?.verticalSignature == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text('填写署名后，文字从上到下纵排。', style: c.meta(11)),
+          ),
+        if (recipe?.supportsTypography == true && style.markLayout == null) ...[
+          const SizedBox(height: 7),
+          if (recipe?.supportsColumnSwap != true)
+            GlassDropdown(
+              key: ValueKey(
+                'caption-align-${style.recipeOptions.align?.name ?? 'template'}',
+              ),
+              value: style.recipeOptions.align?.name ?? 'template',
+              expand: true,
+              label: '题签对齐',
+              items: const [
+                DropdownMenuItem(value: 'template', child: Text('跟随模板')),
+                DropdownMenuItem(value: 'left', child: Text('左对齐')),
+                DropdownMenuItem(value: 'center', child: Text('居中')),
+                DropdownMenuItem(value: 'right', child: Text('右对齐')),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                RecipeAnchor? anchor;
+                for (final item in RecipeAnchor.values) {
+                  if (item.name == value) anchor = item;
+                }
+                w.setStyle(
+                  style.copyWith(
+                    recipeOptions: style.recipeOptions.copyWith(
+                      align: anchor,
+                      clearAlign: value == 'template',
+                    ),
+                  ),
+                );
+              },
+            ),
+          _slider(
+            c,
+            '题签字号',
+            style.recipeOptions.textScale,
+            .65,
+            1.5,
+            '${(style.recipeOptions.textScale * 100).round()}%',
+            (value) => w.setStyle(
+              style.copyWith(
+                recipeOptions: style.recipeOptions.copyWith(textScale: value),
+              ),
+            ),
+          ),
+          if (recipe?.supportsColumnSwap == true)
+            Row(
+              children: [
+                Expanded(child: Text('交换双列文字', style: c.meta(12))),
+                _switch(
+                  '交换双列文字',
+                  style.recipeOptions.reverseColumns,
+                  (value) => w.setStyle(
+                    style.copyWith(
+                      recipeOptions: style.recipeOptions.copyWith(
+                        reverseColumns: value,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+        if (recipe?.layout == RecipeLayout.cells &&
+            style.markLayout == null) ...[
+          const SizedBox(height: 6),
+          GlassDropdown(
+            key: ValueKey(style.recipeOptions.gridMode),
+            value: style.recipeOptions.gridMode,
+            expand: true,
+            label: '参数排布',
+            items: [
+              for (final mode in ParameterGridMode.values)
+                DropdownMenuItem(value: mode, child: Text(mode.label)),
+            ],
+            onChanged: (mode) {
+              if (mode != null) {
+                w.setStyle(
+                  style.copyWith(
+                    recipeOptions: style.recipeOptions.copyWith(gridMode: mode),
+                  ),
+                );
+              }
+            },
+          ),
+          TextButton.icon(
+            onPressed: w.busy ? null : _editParameterFields,
+            icon: const Icon(Icons.view_module_outlined, size: 15),
+            label: const Text('选择四格字段…'),
+          ),
+          Row(
+            children: [
+              Expanded(child: Text('显示字段标签', style: c.meta(12))),
+              _switch(
+                '显示字段标签',
+                style.recipeOptions.parameterLabels,
+                (enabled) => w.setStyle(
+                  style.copyWith(
+                    recipeOptions: style.recipeOptions.copyWith(
+                      parameterLabels: enabled,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+        if (recipe?.supportsMirror == true)
+          Row(
+            children: [
+              Expanded(child: Text('左右版式镜像', style: c.meta(12))),
+              _switch(
+                '左右版式镜像',
+                style.recipeOptions.mirror,
+                (enabled) => w.setStyle(
+                  style.copyWith(
+                    recipeOptions: style.recipeOptions.copyWith(
+                      mirror: enabled,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        if (recipe?.supportsBadge == true && style.watermark)
+          GlassDropdown(
+            key: ValueKey(style.recipeOptions.badge),
+            value: style.recipeOptions.badge,
+            expand: true,
+            label: '通用徽签',
+            items: [
+              for (final badge in RecipeBadge.values)
+                DropdownMenuItem(value: badge, child: Text(badge.label)),
+            ],
+            onChanged: (badge) {
+              if (badge != null) {
+                w.setStyle(
+                  style.copyWith(
+                    recipeOptions: style.recipeOptions.copyWith(badge: badge),
+                  ),
+                );
+              }
+            },
+          ),
+        if (recipe != null) ..._finishingControls(c, recipe, style),
+        if (recipe != null && !style.recipeOptions.isDefault)
+          TextButton(
+            onPressed: () => w.setStyle(
+              style.copyWith(recipeOptions: const RecipeOptions()),
+            ),
+            child: const Text('重置同族选项'),
+          ),
+        if (w.presets.isNotEmpty) ...[
+          const SizedBox(height: 7),
+          GlassPopupMenuButton<SavedStyle>(
+            tooltip: '我的模板',
+            onSelected: w.applyPreset,
+            itemBuilder: (_) => [
+              for (final item in w.presets)
+                PopupMenuItem(value: item, child: Text(item.name)),
+            ],
+            child: Row(
+              children: [
+                Icon(Icons.bookmarks_outlined, size: 14, color: c.accent),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text('我的模板 · ${w.presets.length}', style: c.label(12)),
+                ),
+                Icon(Icons.expand_more, size: 14, color: c.secondary),
+              ],
+            ),
+          ),
+        ],
+        TextButton.icon(
+          onPressed:
+              widget.onPresetLibrary ?? () => showPresetLibrary(context, w),
+          icon: const Icon(Icons.folder_copy_outlined, size: 15),
+          label: const Text('管理／交换模板'),
+        ),
+      ],
+    );
+
     return Container(
       width: widget.width,
       decoration: BoxDecoration(
         color: c.window,
-        border: Border(left: BorderSide(color: c.line)),
+        border: tabbed ? null : Border(left: BorderSide(color: c.line)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(13, 13, 13, 9),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('样式', style: c.label(14, FontWeight.w600)),
-                ),
-                Text('整组', style: c.meta()),
-              ],
+          if (!tabbed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(13, 13, 13, 9),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('样式', style: c.label(14, FontWeight.w600)),
+                  ),
+                  Text('整组', style: c.meta()),
+                ],
+              ),
             ),
-          ),
           Expanded(
             child: Scrollbar(
               controller: _scroll,
@@ -1445,464 +1694,162 @@ class _InspectorState extends State<Inspector> {
                 controller: _scroll,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 children: [
-                  if (_on('模板'))                   _section(
-                    c,
-                    '当前模板',
-                    trailing: Text(
-                      effective.template.category,
-                      style: c.meta(),
-                    ),
-                    children: [
-                      if (photo != null)
-                        Row(
-                          children: [
-                            Expanded(child: Text('仅本张模板', style: c.meta(12))),
-                            _switch(
-                              '仅本张模板',
-                              photo.templateOverride != null,
-                              w.setCurrentTemplateException,
-                            ),
-                          ],
-                        ),
-                      Semantics(
-                        label: '当前模板',
-                        child: GlassDropdown(
-                          key: ValueKey(effective.templateId),
-                          value: effective.templateId,
-                          expand: true,
-                          items: FrameTemplate.all
-                              .map(
-                                (t) => DropdownMenuItem(
-                                  value: t.id,
-                                  child: Text(
-                                    t.label,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) => v == null ? null : w.useTemplate(v),
-                        ),
-                      ),
-                      if (recipe?.calendar == true) ...[
-                        const SizedBox(height: 6),
-                        Text('月历按本张拍摄日期绘制，缺少有效日期时不显示。', style: c.meta(11)),
-                        const SizedBox(height: 4),
-                        DeskSegments<CalendarWeekStart>(
-                          compact: true,
-                          value: style.calendarWeekStart,
-                          choices: [
-                            for (final day in CalendarWeekStart.values)
-                              DeskSegment(day, '${day.label}开头'),
-                          ],
-                          onChanged: (value) => w.setStyle(
-                            style.copyWith(calendarWeekStart: value),
-                          ),
-                        ),
-                      ],
-                      if (recipe?.content == RecipeContent.year ||
-                          recipe?.content == RecipeContent.month)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '题字来自本张拍摄日期；缺少有效日期时不会显示年份或月份。',
-                            style: c.meta(11),
-                          ),
-                        ),
-                      if (recipe?.content == RecipeContent.longNote)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '署名用作标题，副标题支持多行说明；超出卡片空间会省略。',
-                            style: c.meta(11),
-                          ),
-                        ),
-                      if (recipe?.verticalSignature == true)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text('填写署名后，文字从上到下纵排。', style: c.meta(11)),
-                        ),
-                      if (recipe?.supportsTypography == true &&
-                          style.markLayout == null) ...[
-                        const SizedBox(height: 7),
-                        if (recipe?.supportsColumnSwap != true)
-                          GlassDropdown(
-                            key: ValueKey(
-                              'caption-align-${style.recipeOptions.align?.name ?? 'template'}',
-                            ),
-                            value:
-                                style.recipeOptions.align?.name ?? 'template',
-                            expand: true,
-                            label: '题签对齐',
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'template',
-                                child: Text('跟随模板'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'left',
-                                child: Text('左对齐'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'center',
-                                child: Text('居中'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'right',
-                                child: Text('右对齐'),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              if (value == null) return;
-                              RecipeAnchor? anchor;
-                              for (final item in RecipeAnchor.values) {
-                                if (item.name == value) anchor = item;
-                              }
-                              w.setStyle(
-                                style.copyWith(
-                                  recipeOptions: style.recipeOptions.copyWith(
-                                    align: anchor,
-                                    clearAlign: value == 'template',
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        _slider(
-                          c,
-                          '题签字号',
-                          style.recipeOptions.textScale,
-                          .65,
-                          1.5,
-                          '${(style.recipeOptions.textScale * 100).round()}%',
-                          (value) => w.setStyle(
-                            style.copyWith(
-                              recipeOptions: style.recipeOptions.copyWith(
-                                textScale: value,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (recipe?.supportsColumnSwap == true)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text('交换双列文字', style: c.meta(12)),
-                              ),
-                              _switch(
-                                '交换双列文字',
-                                style.recipeOptions.reverseColumns,
-                                (value) => w.setStyle(
-                                  style.copyWith(
-                                    recipeOptions: style.recipeOptions.copyWith(
-                                      reverseColumns: value,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                      ],
-                      if (recipe?.layout == RecipeLayout.cells &&
-                          style.markLayout == null) ...[
-                        const SizedBox(height: 6),
-                        GlassDropdown(
-                          key: ValueKey(style.recipeOptions.gridMode),
-                          value: style.recipeOptions.gridMode,
-                          expand: true,
-                          label: '参数排布',
-                          items: [
-                            for (final mode in ParameterGridMode.values)
-                              DropdownMenuItem(
-                                value: mode,
-                                child: Text(mode.label),
-                              ),
-                          ],
-                          onChanged: (mode) {
-                            if (mode != null) {
-                              w.setStyle(
-                                style.copyWith(
-                                  recipeOptions: style.recipeOptions.copyWith(
-                                    gridMode: mode,
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                        TextButton.icon(
-                          onPressed: w.busy ? null : _editParameterFields,
-                          icon: const Icon(
-                            Icons.view_module_outlined,
-                            size: 15,
-                          ),
-                          label: const Text('选择四格字段…'),
-                        ),
-                        Row(
-                          children: [
-                            Expanded(child: Text('显示字段标签', style: c.meta(12))),
-                            _switch(
-                              '显示字段标签',
-                              style.recipeOptions.parameterLabels,
-                              (enabled) => w.setStyle(
-                                style.copyWith(
-                                  recipeOptions: style.recipeOptions.copyWith(
-                                    parameterLabels: enabled,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      if (recipe?.supportsMirror == true)
-                        Row(
-                          children: [
-                            Expanded(child: Text('左右版式镜像', style: c.meta(12))),
-                            _switch(
-                              '左右版式镜像',
-                              style.recipeOptions.mirror,
-                              (enabled) => w.setStyle(
-                                style.copyWith(
-                                  recipeOptions: style.recipeOptions.copyWith(
-                                    mirror: enabled,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      if (recipe?.supportsBadge == true && style.watermark)
-                        GlassDropdown(
-                          key: ValueKey(style.recipeOptions.badge),
-                          value: style.recipeOptions.badge,
-                          expand: true,
-                          label: '通用徽签',
-                          items: [
-                            for (final badge in RecipeBadge.values)
-                              DropdownMenuItem(
-                                value: badge,
-                                child: Text(badge.label),
-                              ),
-                          ],
-                          onChanged: (badge) {
-                            if (badge != null) {
-                              w.setStyle(
-                                style.copyWith(
-                                  recipeOptions: style.recipeOptions.copyWith(
-                                    badge: badge,
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      if (recipe != null)
-                        ..._finishingControls(c, recipe, style),
-                      if (recipe != null && !style.recipeOptions.isDefault)
-                        TextButton(
-                          onPressed: () => w.setStyle(
-                            style.copyWith(
-                              recipeOptions: const RecipeOptions(),
-                            ),
-                          ),
-                          child: const Text('重置同族选项'),
-                        ),
-                      if (w.presets.isNotEmpty) ...[
-                        const SizedBox(height: 7),
-                        GlassPopupMenuButton<SavedStyle>(
-                          tooltip: '我的模板',
-                          onSelected: w.applyPreset,
-                          itemBuilder: (_) => [
-                            for (final item in w.presets)
-                              PopupMenuItem(
-                                value: item,
-                                child: Text(item.name),
-                              ),
-                          ],
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.bookmarks_outlined,
-                                size: 14,
-                                color: c.accent,
-                              ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Text(
-                                  '我的模板 · ${w.presets.length}',
-                                  style: c.label(12),
-                                ),
-                              ),
-                              Icon(
-                                Icons.expand_more,
-                                size: 14,
-                                color: c.secondary,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      TextButton.icon(
-                        onPressed:
-                            widget.onPresetLibrary ??
-                            () => showPresetLibrary(context, w),
-                        icon: const Icon(Icons.folder_copy_outlined, size: 15),
-                        label: const Text('管理／交换模板'),
-                      ),
-                    ],
-                  ),
-                  if (_on('细节'))                   _section(
-                    c,
-                    '边框',
-                    trailing: _switch(
+                  if (_on('模板')) templateSettings(),
+                  if (_on('细节'))
+                    _section(
+                      c,
                       '边框',
-                      style.border,
-                      (v) => w.setStyle(style.copyWith(border: v)),
-                    ),
-                    children: [
-                      if (style.border) ...[
-                        if (fixedCameraPage || editorialPage || triptych)
-                          Text(
-                            editorialPage || triptych
-                                ? '展页保持固定构图，照片完整放入预留区域；可另外调整画布比例。'
-                                : '组合页保持机背与照片的固定比例；可用画布比例增加外部留白。',
-                            style: c.meta(11),
-                          )
-                        else ...[
-                          _slider(
-                            c,
-                            '边框比例',
-                            style.borderScale,
-                            .5,
-                            2,
-                            '${style.borderScale.toStringAsFixed(2)}×',
-                            (v) => w.setStyle(style.copyWith(borderScale: v)),
-                          ),
-                          _edgeControls(c, style),
-                        ],
-                        if (recipe != null)
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text('照片外细描边', style: c.meta(12)),
-                              ),
-                              _switch(
-                                '照片外细描边',
-                                style.recipeOptions.outline,
-                                (value) => w.setStyle(
-                                  style.copyWith(
-                                    recipeOptions: style.recipeOptions.copyWith(
-                                      outline: value,
+                      trailing: _switch(
+                        '边框',
+                        style.border,
+                        (v) => w.setStyle(style.copyWith(border: v)),
+                      ),
+                      children: [
+                        if (style.border) ...[
+                          if (fixedCameraPage || editorialPage || triptych)
+                            Text(
+                              editorialPage || triptych
+                                  ? '展页保持固定构图，照片完整放入预留区域；可另外调整画布比例。'
+                                  : '组合页保持机背与照片的固定比例；可用画布比例增加外部留白。',
+                              style: c.meta(11),
+                            )
+                          else ...[
+                            _slider(
+                              c,
+                              '边框比例',
+                              style.borderScale,
+                              .5,
+                              2,
+                              '${style.borderScale.toStringAsFixed(2)}×',
+                              (v) => w.setStyle(style.copyWith(borderScale: v)),
+                            ),
+                            _edgeControls(c, style),
+                          ],
+                          if (recipe != null)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('照片外细描边', style: c.meta(12)),
+                                ),
+                                _switch(
+                                  '照片外细描边',
+                                  style.recipeOptions.outline,
+                                  (value) => w.setStyle(
+                                    style.copyWith(
+                                      recipeOptions: style.recipeOptions
+                                          .copyWith(outline: value),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
 
-                        if (triptych ||
-                            recipe?.surface == RecipeSurface.softPaper ||
-                            branded?.layout ==
-                                BrandWatermarkLayout.hasselbladParameterRail)
-                          Row(
-                            children: [
-                              Expanded(child: Text('柔和阴影', style: c.meta(12))),
-                              _switch(
-                                '柔和阴影',
-                                style.paperShadow,
-                                (enabled) => w.setStyle(
-                                  style.copyWith(paperShadow: enabled),
+                          if (triptych ||
+                              recipe?.surface == RecipeSurface.softPaper ||
+                              branded?.layout ==
+                                  BrandWatermarkLayout.hasselbladParameterRail)
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('柔和阴影', style: c.meta(12)),
                                 ),
-                              ),
-                            ],
-                          ),
-                        if (recipe?.swatchShape != null)
-                          GlassDropdown(
-                            key: ValueKey(
-                              'swatch-${style.swatchShape?.name ?? 'template'}',
+                                _switch(
+                                  '柔和阴影',
+                                  style.paperShadow,
+                                  (enabled) => w.setStyle(
+                                    style.copyWith(paperShadow: enabled),
+                                  ),
+                                ),
+                              ],
                             ),
-                            value: style.swatchShape?.name ?? 'template',
-                            expand: true,
-                            label: '取色色样',
-                            items: [
-                              const DropdownMenuItem(
-                                value: 'template',
-                                child: Text('跟随模板'),
+                          if (recipe?.swatchShape != null)
+                            GlassDropdown(
+                              key: ValueKey(
+                                'swatch-${style.swatchShape?.name ?? 'template'}',
                               ),
-                              for (final shape in SwatchShape.values)
-                                DropdownMenuItem(
-                                  value: shape.name,
-                                  child: Text(shape.label),
+                              value: style.swatchShape?.name ?? 'template',
+                              expand: true,
+                              label: '取色色样',
+                              items: [
+                                const DropdownMenuItem(
+                                  value: 'template',
+                                  child: Text('跟随模板'),
                                 ),
-                            ],
-                            onChanged: (selected) {
-                              if (selected == null) return;
-                              w.setStyle(
-                                style.copyWith(
-                                  swatchShape: SwatchShape.parse(selected),
-                                  clearSwatchShape: selected == 'template',
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                      if (style.border ||
-                          style.canvasAspect != CanvasAspect.natural)
-                        Row(
-                          children: [
-                            Expanded(child: Text('底色', style: c.meta(12))),
-                            _swatch(
-                              c,
-                              '模板原色',
-                              null,
-                              const Color(0xfffaf9f4),
-                              style.solid,
-                            ),
-                            IconButton(
-                              tooltip: '自定义边框色',
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 27,
-                              ),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(
-                                Icons.palette_outlined,
-                                size: 16,
-                              ),
-                              onPressed: () async {
-                                final value = await _hexColor(
-                                  '自定义边框色',
-                                  w.style.solid,
+                                for (final shape in SwatchShape.values)
+                                  DropdownMenuItem(
+                                    value: shape.name,
+                                    child: Text(shape.label),
+                                  ),
+                              ],
+                              onChanged: (selected) {
+                                if (selected == null) return;
+                                w.setStyle(
+                                  style.copyWith(
+                                    swatchShape: SwatchShape.parse(selected),
+                                    clearSwatchShape: selected == 'template',
+                                  ),
                                 );
-                                if (mounted && value != null) {
-                                  w.setStyle(w.style.copyWith(solid: value));
-                                }
                               },
                             ),
-                            _swatch(
-                              c,
-                              '暖纸色',
-                              0xffefe4d2,
-                              const Color(0xffefe4d2),
-                              style.solid,
-                            ),
-                            _swatch(
-                              c,
-                              '墨黑色',
-                              0xff222522,
-                              const Color(0xff222522),
-                              style.solid,
-                            ),
-                          ],
-                        ),
-                      ..._canvasControls(c, photo, style),
-                    ],
-                  ),
-                  if (triptych && style.border) _xpanControls(c, photo),
+                        ],
+                        if (style.border ||
+                            style.canvasAspect != CanvasAspect.natural)
+                          Row(
+                            children: [
+                              Expanded(child: Text('底色', style: c.meta(12))),
+                              _swatch(
+                                c,
+                                '模板原色',
+                                null,
+                                const Color(0xfffaf9f4),
+                                style.solid,
+                              ),
+                              IconButton(
+                                tooltip: '自定义边框色',
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 28,
+                                  height: 27,
+                                ),
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(
+                                  Icons.palette_outlined,
+                                  size: 16,
+                                ),
+                                onPressed: () async {
+                                  final value = await _hexColor(
+                                    '自定义边框色',
+                                    w.style.solid,
+                                  );
+                                  if (mounted && value != null) {
+                                    w.setStyle(w.style.copyWith(solid: value));
+                                  }
+                                },
+                              ),
+                              _swatch(
+                                c,
+                                '暖纸色',
+                                0xffefe4d2,
+                                const Color(0xffefe4d2),
+                                style.solid,
+                              ),
+                              _swatch(
+                                c,
+                                '墨黑色',
+                                0xff222522,
+                                const Color(0xff222522),
+                                style.solid,
+                              ),
+                            ],
+                          ),
+                        ..._canvasControls(c, photo, style),
+                      ],
+                    ),
+                  if (_on('细节') && triptych && style.border)
+                    _xpanControls(c, photo),
                   if (!triptych &&
                       branded?.requiresSecondPhoto == true &&
-                      style.border && _on('细节'))
+                      style.border &&
+                      _on('细节'))
                     _section(
                       c,
                       '第二张照片',
@@ -1944,331 +1891,380 @@ class _InspectorState extends State<Inspector> {
                         ),
                       ],
                     ),
-                  if (_on('文字'))                   _section(
-                    c,
-                    '水印',
-                    trailing: _switch(
+                  if (tabbed && _on('细节')) templateSettings(),
+                  if (_on('文字') || _on('标识'))
+                    _section(
+                      c,
                       '水印',
-                      style.watermark,
-                      (v) => w.setStyle(style.copyWith(watermark: v)),
-                    ),
-                    children: [
-                      if (style.watermark) ...[
-                        if (effective.template is BrandWatermarkTemplate &&
-                            (effective.template as BrandWatermarkTemplate)
-                                .personal)
-                          ..._personalBrandControls(c, style, effective),
-                        ..._brandControls(c, photo, style, effective),
-                        if (hasselbladInset && style.markLayout == null) ...[
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text('图内曝光参数', style: c.meta(12)),
+                      trailing: _switch(
+                        '水印',
+                        style.watermark,
+                        (v) => w.setStyle(style.copyWith(watermark: v)),
+                      ),
+                      children: [
+                        if (!style.watermark && tabbed)
+                          Text('开启水印后可编辑标识和文字', style: c.meta(12)),
+                        if (style.watermark) ...[
+                          if (_on('标识')) ...[
+                            if (effective.template is BrandWatermarkTemplate &&
+                                (effective.template as BrandWatermarkTemplate)
+                                    .personal)
+                              ..._personalBrandControls(c, style, effective),
+                            ..._brandControls(c, photo, style, effective),
+                            if (hasselbladInset &&
+                                style.markLayout == null) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text('图内曝光参数', style: c.meta(12)),
+                                  ),
+                                  _switch(
+                                    '图内曝光参数',
+                                    style.insetExposure,
+                                    (enabled) => w.setStyle(
+                                      w.style.copyWith(insetExposure: enabled),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              _switch(
-                                '图内曝光参数',
-                                style.insetExposure,
-                                (enabled) => w.setStyle(
-                                  w.style.copyWith(insetExposure: enabled),
-                                ),
+                              Text(
+                                style.insetExposure
+                                    ? '字标上移，显示已启用的真实曝光字段（100-1）。'
+                                    : '仅保留图内品牌字标（102-1）。',
+                                style: c.meta(11),
                               ),
                             ],
+                            if (autumnBar &&
+                                style.border &&
+                                style.markLayout == null) ...[
+                              GlassDropdown<FestiveIcon>(
+                                key: ValueKey(
+                                  'festive-icon-${style.festiveIcon.name}',
+                                ),
+                                expand: true,
+                                value: style.festiveIcon,
+                                label: '中秋装饰',
+                                items: [
+                                  for (final icon in FestiveIcon.values)
+                                    DropdownMenuItem(
+                                      value: icon,
+                                      child: Text(icon.label),
+                                    ),
+                                ],
+                                onChanged: w.busy
+                                    ? null
+                                    : (icon) {
+                                        if (icon != null) {
+                                          w.setStyle(
+                                            w.style.copyWith(festiveIcon: icon),
+                                          );
+                                        }
+                                      },
+                              ),
+                              Text('只改变底栏图标，不更改照片。', style: c.meta(11)),
+                              const SizedBox(height: 8),
+                            ],
+                          ],
+                          if (_on('文字')) ...[
+                            if (photo != null)
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text('仅本张文字', style: c.meta(12)),
+                                  ),
+                                  _switch(
+                                    '仅本张文字',
+                                    photo.markText != null,
+                                    w.setCurrentTextException,
+                                  ),
+                                ],
+                              ),
+                            TextField(
+                              controller: _signature,
+                              maxLength: 260,
+                              style: c.label(12),
+                              decoration: InputDecoration(
+                                hintText:
+                                    effective.template
+                                            is BrandWatermarkTemplate &&
+                                        (effective.template
+                                                    as BrandWatermarkTemplate)
+                                                .layout ==
+                                            BrandWatermarkLayout.dualBrandBar
+                                    ? '设备主名（默认 MAVIC3）'
+                                    : leicaEditorial
+                                    ? '展页标题（默认：致敬照片背后的你）'
+                                    : triptych
+                                    ? '标题（默认：Shot on + 机型）'
+                                    : leafPaper
+                                    ? '龙舟题录（默认：半盏雄黄　一生安康）'
+                                    : '添加个人署名',
+                                counterText: '',
+                                suffixIcon: _tokens(
+                                  _signature,
+                                  (v) => w.setWatermarkText(signature: v),
+                                ),
+                              ),
+                              onChanged: (v) =>
+                                  w.setWatermarkText(signature: v),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              controller: _subtitle,
+                              minLines: 1,
+                              maxLines:
+                                  recipe?.content == RecipeContent.longNote
+                                  ? 5
+                                  : 2,
+                              maxLength: 260,
+                              style: c.label(12),
+                              decoration: InputDecoration(
+                                hintText:
+                                    effective.template
+                                            is BrandWatermarkTemplate &&
+                                        (effective.template
+                                                    as BrandWatermarkTemplate)
+                                                .layout ==
+                                            BrandWatermarkLayout.dualBrandBar
+                                    ? '设备后缀（默认 PRO）'
+                                    : leicaEditorial
+                                    ? '署名（与实际机型同列）'
+                                    : triptych
+                                    ? '副标题（默认：Xpan 65:24）'
+                                    : autumnBar
+                                    ? '底栏文字（默认：相片曝光参数）'
+                                    : '副标题／字幕（可选）',
+                                counterText: '',
+                                suffixIcon: _tokens(
+                                  _subtitle,
+                                  (v) => w.setWatermarkText(subtitle: v),
+                                ),
+                              ),
+                              onChanged: (v) => w.setWatermarkText(subtitle: v),
+                            ),
+                          ],
+                          if (_on('标识')) ...[
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                DeskButton(
+                                  style.logo == null ? '导入 PNG 标识' : '替换标识',
+                                  icon: Icons.add_photo_alternate_outlined,
+                                  onTap: w.pickLogo,
+                                  height: 28,
+                                ),
+                                if (style.logo != null) ...[
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Tooltip(
+                                      message: '移除标识',
+                                      child: IconButton(
+                                        constraints:
+                                            const BoxConstraints.tightFor(
+                                              width: 28,
+                                              height: 28,
+                                            ),
+                                        padding: EdgeInsets.zero,
+                                        icon: const Icon(
+                                          Icons.close_rounded,
+                                          size: 15,
+                                        ),
+                                        onPressed: w.clearLogo,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            Wrap(
+                              spacing: 3,
+                              children: [
+                                if (style.logo != null)
+                                  TextButton(
+                                    onPressed: w.busy ? null : _placeLogo,
+                                    child: Text(
+                                      style.logoLayout == null
+                                          ? '标识位置…'
+                                          : '独立标识…',
+                                    ),
+                                  ),
+                                TextButton(
+                                  onPressed: _logoLibrary,
+                                  child: const Text('我的标识'),
+                                ),
+                                if (style.logo != null)
+                                  TextButton(
+                                    onPressed: _nameCurrentLogo,
+                                    child: const Text('存入标识库'),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          const SizedBox(height: 5),
+                          _slider(
+                            c,
+                            '不透明度',
+                            style.opacity,
+                            .2,
+                            1,
+                            '${(style.opacity * 100).round()}%',
+                            (val) => w.setStyle(style.copyWith(opacity: val)),
                           ),
+                          if (_on('文字')) ...[
+                            if (style.markLayout == null &&
+                                (!style.border ||
+                                    const {
+                                      FrameKind.thin,
+                                      FrameKind.corner,
+                                      FrameKind.film,
+                                      FrameKind.gallery,
+                                    }.contains(style.template.kind)))
+                              GlassDropdown(
+                                value: style.corner,
+                                key: ValueKey(style.corner),
+                                expand: true,
+                                label: '图内位置',
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'topLeft',
+                                    child: Text('左上'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'topRight',
+                                    child: Text('右上'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'bottomLeft',
+                                    child: Text('左下'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'bottomRight',
+                                    child: Text('右下'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'bottomCenter',
+                                    child: Text('底部居中'),
+                                  ),
+                                ],
+                                onChanged: (v) => v == null
+                                    ? null
+                                    : w.setStyle(style.copyWith(corner: v)),
+                              ),
+                            ..._markControls(c, photo, style),
+                            TextButton.icon(
+                              onPressed: w.busy
+                                  ? null
+                                  : () async {
+                                      final current = w.current;
+                                      final result = await editWatermarkLayers(
+                                        context,
+                                        w.style.textLayers,
+                                        preview: current,
+                                        middle: current == null
+                                            ? null
+                                            : w.brandSecondaryFor(current),
+                                        bottom: current == null
+                                            ? null
+                                            : w.brandThirdFor(current),
+                                        previewStyle: current == null
+                                            ? null
+                                            : w.editableStyleFor(current),
+                                        ordinal: w.selection + 1,
+                                        logo: w.logo,
+                                      );
+                                      if (mounted && result != null) {
+                                        w.setStyle(
+                                          w.style.copyWith(textLayers: result),
+                                        );
+                                      }
+                                    },
+                              icon: const Icon(Icons.layers_outlined, size: 16),
+                              label: Text('附加文字层 · ${style.textLayers.length}'),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  if (_on('滤镜'))
+                    _section(
+                      c,
+                      tabbed ? '照片滤镜 · 整组' : '照片滤镜',
+                      children: [LookPicker(work: w)],
+                    ),
+                  if (_on('参数'))
+                    _section(
+                      c,
+                      '当前照片的参数',
+                      children: [
+                        if (photo == null)
+                          Text('导入照片后读取 EXIF', style: c.meta())
+                        else ...[
                           Text(
-                            style.insetExposure
-                                ? '字标上移，显示已启用的真实曝光字段（100-1）。'
-                                : '仅保留图内品牌字标（102-1）。',
+                            '旧模板仅显示各自支持的字段；可把更多字段插入署名或副标题。',
                             style: c.meta(11),
                           ),
+                          for (final f in PhotoField.values)
+                            _field(c, photo, f, fields[f] ?? '', style),
                         ],
-                        if (autumnBar &&
-                            style.border &&
-                            style.markLayout == null) ...[
-                          GlassDropdown<FestiveIcon>(
-                            key: ValueKey(
-                              'festive-icon-${style.festiveIcon.name}',
-                            ),
-                            expand: true,
-                            value: style.festiveIcon,
-                            label: '中秋装饰',
-                            items: [
-                              for (final icon in FestiveIcon.values)
-                                DropdownMenuItem(
-                                  value: icon,
-                                  child: Text(icon.label),
-                                ),
-                            ],
-                            onChanged: w.busy
-                                ? null
-                                : (icon) {
-                                    if (icon != null) {
-                                      w.setStyle(
-                                        w.style.copyWith(festiveIcon: icon),
-                                      );
-                                    }
-                                  },
-                          ),
-                          Text('只改变底栏图标，不更改照片。', style: c.meta(11)),
-                          const SizedBox(height: 8),
-                        ],
-                        if (photo != null)
-                          Row(
-                            children: [
-                              Expanded(child: Text('仅本张文字', style: c.meta(12))),
-                              _switch(
-                                '仅本张文字',
-                                photo.markText != null,
-                                w.setCurrentTextException,
-                              ),
-                            ],
-                          ),
-                        TextField(
-                          controller: _signature,
-                          maxLength: 260,
-                          style: c.label(12),
-                          decoration: InputDecoration(
-                            hintText:
-                                effective.template is BrandWatermarkTemplate &&
-                                    (effective.template
-                                                as BrandWatermarkTemplate)
-                                            .layout ==
-                                        BrandWatermarkLayout.dualBrandBar
-                                ? '设备主名（默认 MAVIC3）'
-                                : leicaEditorial
-                                ? '展页标题（默认：致敬照片背后的你）'
-                                : triptych
-                                ? '标题（默认：Shot on + 机型）'
-                                : leafPaper
-                                ? '龙舟题录（默认：半盏雄黄　一生安康）'
-                                : '添加个人署名',
-                            counterText: '',
-                            suffixIcon: _tokens(
-                              _signature,
-                              (v) => w.setWatermarkText(signature: v),
-                            ),
-                          ),
-                          onChanged: (v) => w.setWatermarkText(signature: v),
-                        ),
-                        const SizedBox(height: 6),
-                        TextField(
-                          controller: _subtitle,
-                          minLines: 1,
-                          maxLines: recipe?.content == RecipeContent.longNote
-                              ? 5
-                              : 2,
-                          maxLength: 260,
-                          style: c.label(12),
-                          decoration: InputDecoration(
-                            hintText:
-                                effective.template is BrandWatermarkTemplate &&
-                                    (effective.template
-                                                as BrandWatermarkTemplate)
-                                            .layout ==
-                                        BrandWatermarkLayout.dualBrandBar
-                                ? '设备后缀（默认 PRO）'
-                                : leicaEditorial
-                                ? '署名（与实际机型同列）'
-                                : triptych
-                                ? '副标题（默认：Xpan 65:24）'
-                                : autumnBar
-                                ? '底栏文字（默认：相片曝光参数）'
-                                : '副标题／字幕（可选）',
-                            counterText: '',
-                            suffixIcon: _tokens(
-                              _subtitle,
-                              (v) => w.setWatermarkText(subtitle: v),
-                            ),
-                          ),
-                          onChanged: (v) => w.setWatermarkText(subtitle: v),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            DeskButton(
-                              style.logo == null ? '导入 PNG 标识' : '替换标识',
-                              icon: Icons.add_photo_alternate_outlined,
-                              onTap: w.pickLogo,
-                              height: 28,
-                            ),
-                            if (style.logo != null) ...[
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: Tooltip(
-                                  message: '移除标识',
-                                  child: IconButton(
-                                    constraints: const BoxConstraints.tightFor(
-                                      width: 28,
-                                      height: 28,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    icon: const Icon(
-                                      Icons.close_rounded,
-                                      size: 15,
-                                    ),
-                                    onPressed: w.clearLogo,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 3,
-                          children: [
-                            if (style.logo != null)
-                              TextButton(
-                                onPressed: w.busy ? null : _placeLogo,
-                                child: Text(
-                                  style.logoLayout == null ? '标识位置…' : '独立标识…',
-                                ),
-                              ),
-                            TextButton(
-                              onPressed: _logoLibrary,
-                              child: const Text('我的标识'),
-                            ),
-                            if (style.logo != null)
-                              TextButton(
-                                onPressed: _nameCurrentLogo,
-                                child: const Text('存入标识库'),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        _slider(
-                          c,
-                          '不透明度',
-                          style.opacity,
-                          .2,
-                          1,
-                          '${(style.opacity * 100).round()}%',
-                          (val) => w.setStyle(style.copyWith(opacity: val)),
-                        ),
-                        if (style.markLayout == null &&
-                            (!style.border ||
-                                const {
-                                  FrameKind.thin,
-                                  FrameKind.corner,
-                                  FrameKind.film,
-                                  FrameKind.gallery,
-                                }.contains(style.template.kind)))
-                          GlassDropdown(
-                            value: style.corner,
-                            key: ValueKey(style.corner),
-                            expand: true,
-                            label: '图内位置',
-                            items: const [
-                              DropdownMenuItem(
-                                value: 'topLeft',
-                                child: Text('左上'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'topRight',
-                                child: Text('右上'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bottomLeft',
-                                child: Text('左下'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bottomRight',
-                                child: Text('右下'),
-                              ),
-                              DropdownMenuItem(
-                                value: 'bottomCenter',
-                                child: Text('底部居中'),
-                              ),
-                            ],
-                            onChanged: (v) => v == null
-                                ? null
-                                : w.setStyle(style.copyWith(corner: v)),
-                          ),
-                        ..._markControls(c, photo, style),
-                        TextButton.icon(
-                          onPressed: w.busy
-                              ? null
-                              : () async {
-                                  final current = w.current;
-                                  final result = await editWatermarkLayers(
-                                    context,
-                                    w.style.textLayers,
-                                    preview: current,
-                                    middle: current == null
-                                        ? null
-                                        : w.brandSecondaryFor(current),
-                                    bottom: current == null
-                                        ? null
-                                        : w.brandThirdFor(current),
-                                    previewStyle: current == null
-                                        ? null
-                                        : w.editableStyleFor(current),
-                                    ordinal: w.selection + 1,
-                                    logo: w.logo,
-                                  );
-                                  if (mounted && result != null) {
-                                    w.setStyle(
-                                      w.style.copyWith(textLayers: result),
-                                    );
-                                  }
-                                },
-                          icon: const Icon(Icons.layers_outlined, size: 16),
-                          label: Text('附加文字层 · ${style.textLayers.length}'),
-                        ),
                       ],
-                    ],
-                  ),
-                  if (_on('参数'))                   _section(
-                    c,
-                    '当前照片的参数',
-                    children: [
-                      if (photo == null)
-                        Text('导入照片后读取 EXIF', style: c.meta())
-                      else ...[
-                        Text(
-                          '旧模板仅显示各自支持的字段；可把更多字段插入署名或副标题。',
-                          style: c.meta(11),
-                        ),
-                        for (final f in PhotoField.values)
-                          _field(c, photo, f, fields[f] ?? '', style),
-                      ],
-                    ],
-                  ),
+                    ),
                 ],
               ),
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(top: BorderSide(color: c.subtle)),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          if (tabbed)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Icon(Icons.layers_outlined, size: 14, color: c.accent),
-                      const SizedBox(width: 5),
-                      Expanded(
-                        child: Text(
-                          '样式同步，参数逐张读取',
-                          style: c.meta(),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  Expanded(
+                    child: Text(
+                      _on('参数') ? '参数只修改当前照片' : '默认应用到整组',
+                      style: c.meta(12),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  DeskButton(
-                    '存为我的模板',
-                    icon: Icons.star_border_rounded,
-                    onTap: _save,
-                    height: 28,
+                  TextButton.icon(
+                    onPressed: w.busy ? null : _save,
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 16),
+                    label: const Text('保存整组样式'),
                   ),
                 ],
               ),
+            )
+          else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.subtle)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 7, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.layers_outlined, size: 14, color: c.accent),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            '样式同步，参数逐张读取',
+                            style: c.meta(),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    DeskButton(
+                      '存为我的模板',
+                      icon: Icons.star_border_rounded,
+                      onTap: _save,
+                      height: 28,
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -2302,10 +2298,10 @@ class _InspectorState extends State<Inspector> {
   Widget _switch(String title, bool value, ValueChanged<bool> fn) => Semantics(
     label: title,
     child: SizedBox(
-      height: 24,
-      width: 36,
+      height: widget.sections == null ? 24 : 40,
+      width: widget.sections == null ? 36 : 52,
       child: Transform.scale(
-        scale: .70,
+        scale: widget.sections == null ? .70 : .9,
         child: Switch(
           value: value,
           onChanged: fn,
@@ -2332,7 +2328,7 @@ class _InspectorState extends State<Inspector> {
         ],
       ),
       SizedBox(
-        height: 27,
+        height: widget.sections == null ? 27 : 42,
         child: Slider(
           value: value.clamp(min, max),
           min: min,

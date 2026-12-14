@@ -7,29 +7,33 @@ class DeskColors {
       DeskColors(Theme.of(context).brightness == Brightness.dark);
 
   Color tone(int light, int night) => Color(dark ? night : light);
-  Color get window => tone(0xfffafbfd, 0xff242628);
-  Color get sidebar => tone(0xfff4f6f9, 0xff202224);
-  Color get stage => tone(0xffe8edf4, 0xff18191b);
-  Color get stageLight => tone(0xfff1f4f8, 0xff202124);
-  Color get shelf => tone(0xfff5f2eb, 0xff272522);
-  Color get tile => tone(0xffe7e2d7, 0xff393431);
-  Color get control => tone(0xffe8edf3, 0xff2e3033);
-  Color get selectedControl => tone(0xffffffff, 0xff484a4d);
-  Color get selected => tone(0xffe2edff, 0xff493525);
-  Color get ink => tone(0xff202a38, 0xfff3f1ee);
-  Color get secondary => tone(0xff556577, 0xffb5b4b2);
-  Color get caption => tone(0xff637487, 0xffa7a7a6);
-  Color get line => tone(0xffd9e1e9, 0xff3a3c40);
-  Color get subtle => tone(0xffe5eaf0, 0xff333538);
-  Color get boundary => tone(0xff78899b, 0xff797b80);
-  Color get accent => tone(0xff245fc3, 0xfff0b875);
-  Color get onAccent => tone(0xffffffff, 0xff251b12);
+  Color get window => tone(0xfffaf9f6, 0xff232422);
+  Color get sidebar => tone(0xfff4f3ef, 0xff20211f);
+  Color get stage => tone(0xffe7e6e1, 0xff151615);
+  Color get stageLight => tone(0xffecebe7, 0xff171817);
+  Color get shelf => tone(0xfff4f3ef, 0xff20211f);
+  Color get tile => tone(0xffe9e8e3, 0xff313230);
+  Color get control => tone(0xffeeece6, 0xff30312e);
+  Color get selectedControl => tone(0xffffffff, 0xff494a46);
+  Color get selected => tone(0xfff9e5dc, 0xff513629);
+  Color get ink => tone(0xff21211e, 0xfff3f2ef);
+  Color get secondary => tone(0xff62615c, 0xffc1c0bb);
+  Color get caption => tone(0xff6f6d67, 0xffb2b1ab);
+  Color get line => tone(0xffe1e0da, 0xff393a36);
+  Color get subtle => tone(0xffeae9e3, 0xff333431);
+  Color get boundary => tone(0xff83817a, 0xff81827c);
+  Color get accent => tone(0xffb23d1c, 0xffff8259);
+  Color get onAccent => tone(0xffffffff, 0xff211812);
   Color get ready => tone(0xff407f60, 0xff99c3a6);
   Color get danger => tone(0xffb04736, 0xfff1a995);
   TextStyle label([double size = 13, FontWeight weight = FontWeight.w500]) =>
       TextStyle(color: ink, fontSize: size, fontWeight: weight, height: 1.25);
   TextStyle meta([double size = 11]) =>
       TextStyle(color: secondary, fontSize: size, height: 1.25);
+
+  // Retain Material's platform font and fallback chain when overriding
+  // button metrics (in particular, mixed CJK and Latin labels).
+  TextStyle get _buttonType => Typography.material2021().black.labelLarge!;
 
   ThemeData get theme => ThemeData(
     brightness: dark ? Brightness.dark : Brightness.light,
@@ -76,7 +80,10 @@ class DeskColors {
         minimumSize: const Size(0, 34),
         padding: const EdgeInsets.symmetric(horizontal: 16),
         shape: const StadiumBorder(),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        textStyle: _buttonType.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -88,7 +95,10 @@ class DeskColors {
         elevation: 0,
         shape: const StadiumBorder(),
         side: BorderSide(color: Colors.white.withValues(alpha: .34)),
-        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        textStyle: _buttonType.copyWith(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
@@ -222,8 +232,9 @@ class DeskSegments<T> extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(2),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 3,
           children: [
             for (final item in choices)
               Semantics(
@@ -239,12 +250,13 @@ class DeskSegments<T> extends StatelessWidget {
                       backgroundColor: value == item.value
                           ? c.selectedControl
                           : Colors.transparent,
-                      textStyle: TextStyle(
-                        fontSize: 12,
-                        fontWeight: value == item.value
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
+                      textStyle: Theme.of(context).textTheme.labelLarge!
+                          .copyWith(
+                            fontSize: 12,
+                            fontWeight: value == item.value
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
                       padding: EdgeInsets.symmetric(
                         horizontal: compact ? 8 : 9,
                       ),

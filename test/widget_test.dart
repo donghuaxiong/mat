@@ -341,7 +341,7 @@ void main() {
     expect(restored.favoriteTemplates, {'02'});
     await tester.tap(find.byKey(const ValueKey('favorite-02')));
     await tester.pumpAndSettle();
-    expect(find.text('点模板卡片上的星标添加收藏'), findsOneWidget);
+    expect(find.text('点模板卡片上的爱心添加收藏'), findsOneWidget);
     work.useTemplate('01');
     work.useTemplate('02');
     work.useTemplate('01');

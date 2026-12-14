@@ -341,7 +341,7 @@ class Workspace extends ChangeNotifier {
     if (!_dead) notifyListeners();
   }
 
-  Future<void> chooseAndImport() async {
+  Future<void> chooseAndImport({bool markNew = false}) async {
     if (busy || _dead) return;
     _choosingPhotos = true;
     _update();
@@ -360,7 +360,7 @@ class Workspace extends ChangeNotifier {
     } else if (paths.isEmpty) {
       _update();
     } else {
-      await import(paths);
+      await import(paths, markNew: markNew);
     }
   }
 
@@ -388,7 +388,7 @@ class Workspace extends ChangeNotifier {
     }
   }
 
-  Future<void> import(List<String> paths) async {
+  Future<void> import(List<String> paths, {bool markNew = false}) async {
     if (paths.isEmpty || busy || _dead) return;
     importing = true;
     importFailures.clear();
@@ -417,6 +417,7 @@ class Workspace extends ChangeNotifier {
           final entry = PhotoEntry(photo, thumb, palette);
           thumb = null;
           photos.add(entry);
+          if (markNew) _marked.add(entry);
           existing.add(path);
           added++;
           if (selection < 0) select(0);

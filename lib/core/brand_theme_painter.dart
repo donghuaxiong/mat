@@ -27,7 +27,7 @@ extension _BrandThemePainting on FrameRenderer {
       image,
       Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       p,
-      Paint()
+      photoPaint(style)
         ..filterQuality = image.width == p.width && image.height == p.height
             ? FilterQuality.none
             : FilterQuality.medium,

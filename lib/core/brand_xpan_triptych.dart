@@ -91,7 +91,7 @@ extension _BrandXpanTriptychDrawing on FrameRenderer {
         source,
         Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble()),
         slot,
-        Paint()..filterQuality = FilterQuality.medium,
+        photoPaint(style)..filterQuality = FilterQuality.medium,
       );
     }
 

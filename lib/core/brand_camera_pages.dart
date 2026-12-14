@@ -5,6 +5,7 @@ import 'package:flutter/painting.dart';
 
 import 'brand_assets.dart';
 import 'models.dart';
+import 'photo_paint.dart';
 
 /// The main photo preserves the full source. A decorative camera screen has
 /// its own aperture and can have a different, clipped image placement.
@@ -167,9 +168,9 @@ class BrandCameraPages {
     // Only selected page frames create an opaque paper canvas. Watermark-only
     // output preserves the original image's alpha just like the shared engine.
     if (style.border) canvas.drawRect(bounds, ui.Paint()..color = paper);
-    _photo(canvas, primary, g.primaryPhoto);
+    _photo(style, canvas, primary, g.primaryPhoto);
     if (g.secondaryPhoto case final secondRect?) {
-      _photo(canvas, secondary!, secondRect);
+      _photo(style, canvas, secondary!, secondRect);
     }
     if (g.body != null && g.screen != null) {
       final bodySpec = _bodySpec(t);
@@ -185,12 +186,13 @@ class BrandCameraPages {
         canvas.save();
         try {
           canvas.clipRect(g.screen!, doAntiAlias: false);
-          _photo(canvas, primary, screenPhoto);
+          _photo(style, canvas, primary, screenPhoto);
         } finally {
           canvas.restore();
         }
       } else {
         _photo(
+          style,
           canvas,
           primary,
           _contain(
@@ -555,12 +557,17 @@ class BrandCameraPages {
     c.drawImageRect(image, src, rect, paint);
   }
 
-  static void _photo(ui.Canvas c, ui.Image image, ui.Rect target) {
+  static void _photo(
+    FrameStyle style,
+    ui.Canvas c,
+    ui.Image image,
+    ui.Rect target,
+  ) {
     c.drawImageRect(
       image,
       ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       target,
-      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+      photoPaint(style)..filterQuality = ui.FilterQuality.medium,
     );
   }
 

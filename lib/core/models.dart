@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'brand_catalog.dart';
+import 'photo_look.dart';
+export 'photo_look.dart';
 export 'device_overlay_profiles.dart';
 export 'brand_catalog.dart';
 
@@ -397,8 +399,7 @@ class PhotoData {
   final Map<PhotoField, String> fields;
   final bool hdr;
   final String? date;
-  String get filename =>
-      name ?? path.split(RegExp(r'[/\\]')).last;
+  String get filename => name ?? path.split(RegExp(r'[/\\]')).last;
   double get aspectRatio => width / height;
   PhotoData withEdits(Map<PhotoField, String> edits) => PhotoData(
     path: path,
@@ -505,12 +506,14 @@ enum FestiveIcon {
 }
 
 class FrameStyle {
-  static const currentSchema = 15;
+  static const currentSchema = 16;
 
   const FrameStyle({
     this.templateId = '01',
     this.border = true,
     this.watermark = true,
+    this.look = PhotoLook.none,
+    this.lookStrength = 1,
     this.signature = '',
     this.subtitle = '',
     this.borderScale = 1,
@@ -545,6 +548,8 @@ class FrameStyle {
   final String templateId;
   final bool border;
   final bool watermark;
+  final PhotoLook look;
+  final double lookStrength;
   final String signature;
   final String subtitle;
   final double borderScale;
@@ -576,12 +581,17 @@ class FrameStyle {
   final bool insetExposure;
   FrameTemplate get template => FrameTemplate.byId(templateId);
   bool get active =>
-      border || watermark || canvasAspect != CanvasAspect.natural;
+      border ||
+      watermark ||
+      canvasAspect != CanvasAspect.natural ||
+      (look != PhotoLook.none && lookStrength > 0);
 
   FrameStyle copyWith({
     String? templateId,
     bool? border,
     bool? watermark,
+    PhotoLook? look,
+    double? lookStrength,
     String? signature,
     String? subtitle,
     double? borderScale,
@@ -618,6 +628,8 @@ class FrameStyle {
     templateId: templateId ?? this.templateId,
     border: border ?? this.border,
     watermark: watermark ?? this.watermark,
+    look: look ?? this.look,
+    lookStrength: lookStrength ?? this.lookStrength,
     signature: signature ?? this.signature,
     subtitle: subtitle ?? this.subtitle,
     borderScale: borderScale ?? this.borderScale,
@@ -651,7 +663,9 @@ class FrameStyle {
   );
 
   Map<String, Object?> toJson() => {
-    'version': insetExposure
+    'version': look != PhotoLook.none
+        ? 16
+        : insetExposure
         ? 15
         : festiveIcon != FestiveIcon.template
         ? 14
@@ -681,6 +695,10 @@ class FrameStyle {
     'template': templateId,
     'border': border,
     'watermark': watermark,
+    if (look != PhotoLook.none) ...{
+      'look': look.id,
+      'lookStrength': lookStrength,
+    },
     'signature': signature,
     'subtitle': subtitle,
     'borderScale': borderScale,
@@ -711,6 +729,7 @@ class FrameStyle {
   };
 
   factory FrameStyle.fromJson(Map<String, dynamic> json) {
+    final strength = json['lookStrength'];
     final txt = json['logo'];
     final logo = txt is String && txt.length <= 1400000
         ? base64Decode(txt)
@@ -749,6 +768,10 @@ class FrameStyle {
           : const RecipeOptions(),
       border: json['border'] as bool? ?? true,
       watermark: json['watermark'] as bool? ?? true,
+      look: PhotoLook.read(json['look']),
+      lookStrength: strength is num && strength.isFinite
+          ? strength.toDouble().clamp(0.0, 1.0)
+          : 1,
       signature: json['signature'] as String? ?? '',
       subtitle: json['subtitle'] as String? ?? '',
       borderScale: (json['borderScale'] as num? ?? 1).toDouble().clamp(.5, 2),

@@ -197,7 +197,7 @@ class GlassButton extends StatelessWidget {
 /// Phones get tighter dialog insets and content that never exceeds the
 /// viewport; desktop keeps the designed sizes.
 bool isCompactScreen(BuildContext context) =>
-    MediaQuery.sizeOf(context).width < 700;
+    MediaQuery.sizeOf(context).width < 720;
 
 double dialogWidth(BuildContext context, double max) =>
     math.min(max, MediaQuery.sizeOf(context).width - 56);
@@ -234,9 +234,9 @@ Future<T?> showGlassDialog<T>({
             // legible and the surface calm.
             ? DecoratedBox(
                 decoration: BoxDecoration(
-                  color: const Color(0xFF17181A),
+                  color: DeskColors.of(ctx).window,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF2B2C30)),
+                  border: Border.all(color: DeskColors.of(ctx).line),
                 ),
                 child: builder(ctx),
               )

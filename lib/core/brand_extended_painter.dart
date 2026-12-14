@@ -42,7 +42,7 @@ extension _ExtendedBrandPainting on FrameRenderer {
       image,
       src,
       bounds.inflate(s * .12),
-      Paint()
+      photoPaint(style)
         ..filterQuality = FilterQuality.low
         ..imageFilter = ui.ImageFilter.blur(
           sigmaX: s * .036,

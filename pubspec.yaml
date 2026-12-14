@@ -62,6 +62,7 @@ flutter:
   assets:
     - assets/previews/
     - assets/app_icon.png
+    - assets/sample/photos/p15.jpg
     - assets/brands/logos/
     - assets/brands/bodies/
     - assets/brands/thumbnails/

@@ -33,8 +33,7 @@ class LuokuanApp extends StatelessWidget {
       title: 'Mat',
       theme: const DeskColors(false).theme,
       darkTheme: const DeskColors(true).theme,
-      // Phones follow the reference app's dark canvas regardless of the
-      // desktop preference; the mobile pages are designed on near-black.
+      // Mobile dialogs default to the darkroom; the gallery supplies its own light surface.
       themeMode: Platform.isAndroid || Platform.isIOS
           ? ThemeMode.dark
           : switch (work.appearance) {
